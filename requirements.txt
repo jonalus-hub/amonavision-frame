@@ -9,6 +9,7 @@ PyYAML>=6.0          # hardware profiles (profiles/*.yaml)
 imageio-ffmpeg>=0.4.0
 RPi.GPIO>=0.7.0; sys_platform == "linux"
 opencv-python-headless>=4.8.0
+segno>=1.5.0         # QR code on screen for the Wi-Fi set-up hotspot (pure Python)
 
 # LAN dashboard (web/app.py, amonavision-web.service) — isolated from the frame
 flask>=3.0.0
