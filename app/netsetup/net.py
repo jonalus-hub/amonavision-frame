@@ -23,12 +23,17 @@ UPLINK_TYPES = ("802-11-wireless", "802-3-ethernet", "gsm", "cdma", "bluetooth")
 
 def run_command(argv: list, timeout: float = 30.0) -> tuple:
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        # errors="replace": a neighbour's SSID needn't be valid UTF-8, and a decode
+        # error here would stop the scan, and with it the hotspot, for good
+        p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout)
         return p.returncode, p.stdout, p.stderr
     except FileNotFoundError:
         return 127, "", f"{argv[0]}: not found"
     except subprocess.TimeoutExpired:
         return 124, "", f"{argv[0]}: timed out after {timeout:g} s"
+    except OSError as e:
+        return 126, "", f"{argv[0]}: {e}"
 
 
 def split_terse(line: str) -> list[str]:
@@ -135,13 +140,18 @@ class Net:
             nets.append({"name": f[0], "ssid": ssid.strip() if rc2 == 0 else ""})
         return nets
 
-    def add_wifi(self, ssid: str, password: str) -> tuple[bool, str]:
-        """Save a Wi-Fi network (replacing one the portal saved before for the same SSID)."""
+    def add_wifi(self, ssid: str, password: str, hidden: bool = False) -> tuple[bool, str]:
+        """Save a Wi-Fi network (replacing one the portal saved before for the same SSID).
+
+        hidden: the network wasn't in the scan (typed by hand) — NetworkManager only
+        finds a network that doesn't broadcast its name if it probes for it."""
         name = wifi_con_name(ssid)
         self._nmcli("connection", "delete", name)
         args = ["connection", "add", "type", "wifi", "ifname", self.iface, "con-name", name,
                 "ssid", ssid, "connection.autoconnect", "yes",
                 "connection.autoconnect-priority", "20", "802-11-wireless.powersave", "2"]
+        if hidden:
+            args += ["802-11-wireless.hidden", "yes"]
         if password:
             args += ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password]
         rc, _, err = self._nmcli(*args)
@@ -162,6 +172,7 @@ class Net:
 
     # --- the hotspot ------------------------------------------------------------
     def start_hotspot(self, ssid: str, password: str) -> tuple[bool, str]:
+        self._nmcli("radio", "wifi", "on")         # someone may have switched Wi-Fi off
         self._nmcli("connection", "delete", HOTSPOT_CON)
         rc, _, err = self._nmcli(
             "connection", "add", "type", "wifi", "ifname", self.iface, "con-name", HOTSPOT_CON,
@@ -199,9 +210,12 @@ class Net:
             new = f"{line} {opt}".strip()
         if new != line:
             backup = cmdline.with_name(cmdline.name + ".bak-netsetup")
-            if not backup.exists():
-                backup.write_text(text)
-            cmdline.write_text(new + "\n")
+            try:
+                if not backup.exists():
+                    backup.write_text(text)
+                cmdline.write_text(new + "\n")
+            except OSError as e:          # read-only boot partition (overlay), full card…
+                return False, f"set for now, but not saved for the next boot: {e.strerror or e}"
         return True, ""
 
 

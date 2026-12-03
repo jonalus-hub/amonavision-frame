@@ -48,6 +48,11 @@ def qr_surface(payload: str, size: int) -> pygame.Surface | None:
     return surf
 
 
+def _text(value) -> str:
+    """The state file is written by the daemon, but never trust its types for rendering."""
+    return value if isinstance(value, str) else ""
+
+
 def _blit_lines(screen, lines, x, y, gap):
     for surf in lines:
         screen.blit(surf, (x, y))
@@ -59,10 +64,12 @@ def draw_full(screen: pygame.Surface, state: dict, font) -> None:
     """Full-screen set-up card (font(size) -> pygame Font, sizes relative to the screen)."""
     w, h = screen.get_size()
     screen.fill(PANEL)
-    ssid, pw = state.get("ssid") or "", state.get("password") or ""
+    ssid, pw = _text(state.get("ssid")), _text(state.get("password"))
+    pad = int(min(w, h) * 0.08)
     side = int(min(h * 0.72, w * 0.42))
-    pad = int(h * 0.08)
-    code = qr_surface(wifi_qr_payload(ssid, pw), side)
+    if w - 3 * pad - side < w * 0.4:          # narrow or portrait screen: keep room for the text
+        side = int(w - 3 * pad - w * 0.4)
+    code = qr_surface(wifi_qr_payload(ssid, pw), side) if side >= 80 else None
     text_x = pad
     if code is not None:
         cx = w - pad - code.get_width()
@@ -70,6 +77,7 @@ def draw_full(screen: pygame.Surface, state: dict, font) -> None:
         text_w = cx - 2 * pad
     else:
         text_w = w - 2 * pad
+    text_w = max(text_w, 1)
     big, mid, small = font(max(24, h // 12)), font(max(18, h // 22)), font(max(14, h // 32))
     lines = [big.render("Wi-Fi set-up", True, WHITE)]
     body = [
@@ -95,7 +103,7 @@ def draw_full(screen: pygame.Surface, state: dict, font) -> None:
 def draw_corner(screen: pygame.Surface, state: dict, font) -> None:
     """Small card bottom-right: the slideshow stays visible."""
     w, h = screen.get_size()
-    ssid, pw = state.get("ssid") or "", state.get("password") or ""
+    ssid, pw = _text(state.get("ssid")), _text(state.get("password"))
     margin, pad = int(h * 0.03), int(h * 0.02)
     f = font(max(14, h // 34))
     lines = [f.render("No Wi-Fi — set-up network:", True, MUTE),
@@ -130,7 +138,7 @@ def draw_connecting(screen: pygame.Surface, font) -> None:
 
 def draw(screen: pygame.Surface, state: dict | None, font) -> bool:
     """Draw whatever the set-up state needs; True if it covered the whole screen."""
-    if not state:
+    if not isinstance(state, dict) or not state:
         return False
     mode = state.get("mode")
     if mode == "hotspot" and state.get("reason") == "manual":

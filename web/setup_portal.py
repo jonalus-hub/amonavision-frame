@@ -66,6 +66,7 @@ T = {
         "e_chat": "Los ID de chat son números (los de grupo empiezan por -100).", "e_authkey": "La clave debe empezar por tskey-.",
         "e_hostname": "Nombre: minúsculas, números y guiones.", "e_pw_short": "La contraseña es demasiado corta.",
         "e_pw_match": "Las contraseñas no coinciden.", "e_nothing": "No has cambiado nada.", "e_csrf": "La página caducó: vuelve a intentarlo.",
+        "e_interp": "La contraseña no puede contener «${».",
     },
     "en": {
         "title": "Set up AmonaVision", "intro": "Connect the frame to a Wi-Fi network and change its settings.",
@@ -95,6 +96,7 @@ T = {
         "e_chat": "Chat IDs are numbers (group IDs start with -100).", "e_authkey": "The key starts with tskey-.",
         "e_hostname": "Name: lower-case letters, digits and hyphens.", "e_pw_short": "The password is too short.",
         "e_pw_match": "The passwords don't match.", "e_nothing": "Nothing changed.", "e_csrf": "The page expired: try again.",
+        "e_interp": "The password can't contain “${”.",
     },
     "de": {
         "title": "AmonaVision einrichten", "intro": "Verbinde den Rahmen mit einem WLAN und ändere seine Einstellungen.",
@@ -124,6 +126,7 @@ T = {
         "e_chat": "Chat-IDs sind Zahlen (Gruppen beginnen mit -100).", "e_authkey": "Der Key beginnt mit tskey-.",
         "e_hostname": "Name: Kleinbuchstaben, Ziffern, Bindestriche.", "e_pw_short": "Das Passwort ist zu kurz.",
         "e_pw_match": "Die Passwörter stimmen nicht überein.", "e_nothing": "Nichts geändert.", "e_csrf": "Seite abgelaufen: bitte erneut.",
+        "e_interp": "Das Passwort darf kein „${“ enthalten.",
     },
 }
 
@@ -139,6 +142,7 @@ def lang() -> str:
 def create_app(app_dir: Path = ROOT) -> Flask:
     app = Flask(__name__, template_folder=str(ROOT / "web" / "templates"))
     app.secret_key = secrets.token_bytes(32)      # sessions only live while the hotspot does
+    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024   # forms are tiny; refuse anything big
     env_path = Path(app_dir) / ".env"
 
     def t() -> dict:
@@ -157,7 +161,8 @@ def create_app(app_dir: Path = ROOT) -> Flask:
     def check_csrf():
         if request.method == "POST":
             sent = request.form.get("csrf", "")
-            if not sent or not secrets.compare_digest(sent, session.get("csrf", "")):
+            expected = session.get("csrf", "")
+            if not sent or not secrets.compare_digest(sent.encode(), expected.encode()):
                 flash("error", t()["e_csrf"])
                 return redirect("/", 303)
 
@@ -167,18 +172,31 @@ def create_app(app_dir: Path = ROOT) -> Flask:
             return common.submit_request(action, **data)
         except ValueError as e:
             flash("error", t()[ERROR_CODES.get(str(e), "r_failed")])
-            return None
+        except OSError:                 # run dir missing or not writable: daemon not set up
+            flash("error", t()["r_failed"])
+        return None
+
+    def view_state() -> dict:
+        """The daemon's state, with anything malformed dropped (the page must always render)."""
+        st = common.read_state()
+        scan = [n for n in st.get("scan") or [] if isinstance(n, dict) and isinstance(n.get("ssid"), str)
+                and n.get("ssid")] if isinstance(st.get("scan"), list) else []
+        saved = [x for x in st.get("saved") or [] if isinstance(x, str)] if isinstance(st.get("saved"), list) else []
+        ts = st.get("tailscale") if isinstance(st.get("tailscale"), dict) else {}
+        res = st.get("last_result") if isinstance(st.get("last_result"), dict) else {}
+        return {**st, "scan": scan, "saved": saved, "tailscale": ts, "last_result": res,
+                "ssid": st.get("ssid") if isinstance(st.get("ssid"), str) else None}
 
     @app.get("/")
     def index():
-        st = common.read_state()
-        res = st.get("last_result") or {}
+        st = view_state()
+        res = st["last_result"]
         seen = session.get("seen_result")
         if res and res.get("at") != seen and res.get("action") in ("wifi", "country", "tailscale"):
             session["seen_result"] = res.get("at")
             key = "r_" + str(res.get("code"))
             if key in t():
-                flash("ok" if res.get("ok") else "error", t()[key].format(ssid=res.get("ssid", "")))
+                flash("ok" if res.get("ok") else "error", t()[key].format(ssid=str(res.get("ssid", ""))))
         msgs = session.pop("msgs", [])
         bot = {k: envfile.has_key(env_path, k)
                for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_GROUP_CHAT_ID", "TELEGRAM_ADMIN_CHAT_ID", "WEB_PASSWORD")}
@@ -187,10 +205,12 @@ def create_app(app_dir: Path = ROOT) -> Flask:
 
     @app.post("/wifi")
     def wifi():
-        ssid = request.form.get("ssid_other", "").strip() or request.form.get("ssid", "").strip()
+        # From the list: exactly as the network broadcasts it (leading/trailing spaces are
+        # legal in an SSID). Typed by hand: trimmed, stray spaces are far more likely.
+        ssid = request.form.get("ssid_other", "").strip() or request.form.get("ssid", "")
         if submit("wifi", ssid=ssid, password=request.form.get("password", "")) is None:
             return redirect("/", 303)
-        st = common.read_state()
+        st = view_state()
         return render_template("setup_portal_wait.html", t=t(), lang=lang(), ssid=ssid,
                                hotspot=st.get("ssid") or "AmonaVision", url=common.HOTSPOT_URL)
 
@@ -235,6 +255,9 @@ def create_app(app_dir: Path = ROOT) -> Flask:
         if pw != again:
             flash("error", t()["e_pw_match"])
             return redirect("/", 303)
+        if "${" in pw:
+            flash("error", t()["e_interp"])
+            return redirect("/", 303)
         return save_env({"WEB_PASSWORD": pw})
 
     def save_env(updates: dict):
@@ -246,8 +269,8 @@ def create_app(app_dir: Path = ROOT) -> Flask:
         except (OSError, ValueError):
             flash("error", t()["r_failed"])
             return redirect("/", 303)
-        submit("restart_app")
-        flash("ok", t()["r_restarted"])
+        if submit("restart_app"):
+            flash("ok", t()["r_restarted"])
         return redirect("/", 303)
 
     @app.post("/exit")

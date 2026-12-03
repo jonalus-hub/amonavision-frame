@@ -85,7 +85,7 @@ def test_bot_settings_go_to_env_and_restart_the_frame(client, env):
     r = client.post("/bot", data={"csrf": tok, "token": new, "group": "-1009876543210", "admin": ""},
                     follow_redirects=True)
     text = (env / ".env").read_text()
-    assert f'TELEGRAM_BOT_TOKEN="{new}"' in text and 'TELEGRAM_GROUP_CHAT_ID="-1009876543210"' in text
+    assert f"TELEGRAM_BOT_TOKEN={new}\n" in text and "TELEGRAM_GROUP_CHAT_ID=-1009876543210\n" in text
     assert 'WEB_PASSWORD="old-secret-pw"' in text, "other keys untouched"
     assert [q["action"] for q in requests_sent()] == ["restart_app"]
     assert "reiniciando" in r.get_data(as_text=True) and new not in r.get_data(as_text=True)

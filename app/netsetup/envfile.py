@@ -2,8 +2,10 @@
 
 Keeps comments, order and the other keys; appends new keys at the end; writes
 atomically with the file's own permissions (0600 for a fresh file, since .env
-holds the bot token). Values are written double-quoted with \\ and " escaped,
-which python-dotenv reads back exactly.
+holds the bot token). Plain values (tokens, chat IDs) are written unquoted, as
+the shell scripts that grep them expect; anything else double-quoted with \\ and
+" escaped, which python-dotenv reads back exactly. ${...} is refused: dotenv
+would expand it.
 """
 
 from __future__ import annotations
@@ -17,9 +19,20 @@ _KEY = re.compile(r"[A-Z][A-Z0-9_]*")
 _LINE_KEY = re.compile(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 
 
+# Left unquoted: the shell scripts read some keys with `grep | cut -d= -f2-`
+# (tools/bot-watchdog.sh, health-alert.sh, panel-power-cycle.sh), so a quoted
+# token would reach Telegram with its quotes. Bot tokens and chat IDs always fit.
+_PLAIN = re.compile(r"[A-Za-z0-9_:.,@+/=%-]*")
+
+
 def quote(value: str) -> str:
     if any(c in value for c in "\r\n\0"):
-        raise ValueError("value with a line break")
+        raise ValueError("line_break")
+    if "${" in value:
+        # python-dotenv expands ${...} even inside quotes, with no way to escape it
+        raise ValueError("interpolation")
+    if _PLAIN.fullmatch(value):
+        return value
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 

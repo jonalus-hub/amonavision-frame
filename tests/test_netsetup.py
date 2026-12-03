@@ -83,8 +83,9 @@ def test_env_update_keeps_everything_else(tmp_path):
     p.write_text("# bot\nTELEGRAM_BOT_TOKEN=old\nOTHER=1\nWEB_PASSWORD='x'\nTELEGRAM_BOT_TOKEN=dup\n")
     os.chmod(p, 0o600)
     envfile.update_env(p, {"TELEGRAM_BOT_TOKEN": "123:abc", "TELEGRAM_GROUP_CHAT_ID": "-100123"})
-    assert p.read_text() == ('# bot\nTELEGRAM_BOT_TOKEN="123:abc"\nOTHER=1\nWEB_PASSWORD=\'x\'\n'
-                             'TELEGRAM_GROUP_CHAT_ID="-100123"\n')
+    # plain values stay unquoted: shell scripts grep them (see test_netsetup_edge)
+    assert p.read_text() == ('# bot\nTELEGRAM_BOT_TOKEN=123:abc\nOTHER=1\nWEB_PASSWORD=\'x\'\n'
+                             'TELEGRAM_GROUP_CHAT_ID=-100123\n')
     assert stat.S_IMODE(p.stat().st_mode) == 0o600
 
 
@@ -225,8 +226,8 @@ class FakeNet:
         self.log.append("stop_hotspot")
         self.hotspot = False
 
-    def add_wifi(self, ssid, pw):
-        self.log.append(("add_wifi", ssid, pw))
+    def add_wifi(self, ssid, pw, hidden=False):
+        self.log.append(("add_wifi", ssid, pw, hidden))
         return True, f"con-{ssid}"
 
     def connect(self, name, wait):
@@ -425,7 +426,7 @@ def test_country_and_restart(d):
     req("restart_app")
     d.tick()
     assert ("country", "ES") in d.fnet.log
-    assert ("restart", "amonavision.service", "amonavision-web.service") in d.sysctl
+    assert ("restart", "amonavision.service") in d.sysctl and ("restart", "amonavision-web.service") in d.sysctl
 
 
 def test_bad_and_odd_request_files_run_nothing(d, run_dir):

@@ -75,6 +75,9 @@ MIN_RECORDING_SECONDS = 1.0
 # Holding the previous and next buttons together this long opens (or leaves)
 # the Wi-Fi set-up hotspot (app/netsetup, amonavision-netsetup.service).
 SETUP_COMBO_SECONDS = 10.0
+# ...and the two presses must start within this many seconds of each other, so a
+# button whose release got lost (a flaky board) can't pair with a later press.
+SETUP_COMBO_PAIR_SECONDS = 3.0
 
 # Environment variables
 load_dotenv(PROJECT_ROOT / ".env")
@@ -930,26 +933,31 @@ class ViewerApp:
     def _setup_key_down(self, key) -> bool:
         """Track the arrow buttons for the combo. True = swallow the press (full-screen set-up)."""
         if key in (pygame.K_LEFT, pygame.K_RIGHT):
-            self._held_keys.setdefault(key, time.time())
+            # Steady clock: NTP may jump the wall clock while the buttons are down
+            self._held_keys[key] = time.monotonic()  # a new press replaces a stale one
         return self._setup_full_screen()
 
     def _setup_key_up(self, key):
-        self._held_keys.pop(key, None)
-        if not self._held_keys:
-            self._setup_combo_fired = False
+        if key in (pygame.K_LEFT, pygame.K_RIGHT):
+            self._held_keys.pop(key, None)
+            self._setup_combo_fired = False        # letting go of either re-arms the combo
 
     def _check_setup_combo(self, now: float):
         """Both arrows held SETUP_COMBO_SECONDS: ask the daemon to open (or close) the hotspot."""
-        if self._setup_feedback and now >= self._setup_feedback[1]:
+        if self._setup_feedback and time.time() >= self._setup_feedback[1]:
             self._setup_feedback = None
             self._needs_redraw = True
         left, right = self._held_keys.get(pygame.K_LEFT), self._held_keys.get(pygame.K_RIGHT)
         if self._setup_combo_fired or left is None or right is None:
             return
+        if abs(left - right) > SETUP_COMBO_PAIR_SECONDS:
+            return
         if now - max(left, right) < SETUP_COMBO_SECONDS:
             return
         self._setup_combo_fired = True
-        action = "exit_setup" if self._setup_state else "enter_setup"
+        # Leaving is only from the full-screen card; during an "offline" hotspot the
+        # combo asks for the full-screen card (someone came to fix the frame)
+        action = "exit_setup" if self._setup_full_screen() else "enter_setup"
         try:
             netsetup.submit_request(action)
             logger.info("Wi-Fi set-up: %s requested with the buttons", action)
@@ -1707,7 +1715,7 @@ class ViewerApp:
                         self._brightness_last_check = now_t
                         self._update_brightness()
                         self._poll_setup_state()
-                    self._check_setup_combo(now_t)
+                    self._check_setup_combo(time.monotonic())
 
                     # Nothing changes on screen while the hints sit there, so the
                     # only redraw this needs is at the shown<->hidden transition —

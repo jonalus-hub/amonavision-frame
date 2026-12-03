@@ -68,13 +68,17 @@ def wifi_qr_payload(ssid: str, password: str) -> str:
 
 # --- atomic JSON files ------------------------------------------------------
 
-def write_json(path: Path, data: dict, mode: int = 0o640) -> None:
+def write_json(path: Path, data: dict, mode: int = 0o640, gid: int | None = None) -> None:
+    """Write atomically. With gid, the file has its group *before* it appears, so
+    a reader in that group never finds a root-only state file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     try:
         with os.fdopen(fd, "w") as f:
             json.dump(data, f)
         os.chmod(tmp, mode)
+        if gid is not None:
+            os.chown(tmp, -1, gid)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -124,6 +128,7 @@ def read_result(rid: str) -> dict | None:
 
 
 _SSID_MAX = 32
+_HEX_PSK = re.compile(r"[0-9A-Fa-f]{64}")
 _TAILSCALE_KEY = re.compile(r"tskey-[A-Za-z0-9_-]{8,200}")
 _HOSTNAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _COUNTRY = re.compile(r"[A-Z]{2}")
@@ -131,21 +136,25 @@ _COUNTRY = re.compile(r"[A-Z]{2}")
 
 def validate_request(req: dict) -> dict:
     """The fields of a request, checked; raises ValueError("<code>") if anything is off."""
+    if not isinstance(req, dict):
+        raise ValueError("bad_request")
     action = req.get("action")
-    if action not in ACTIONS:
+    if not isinstance(action, str) or action not in ACTIONS:
         raise ValueError("unknown_action")
     out: dict = {"action": action}
     if action == "wifi":
         ssid = req.get("ssid")
-        password = req.get("password") or ""
+        password = req.get("password", "")
+        password = "" if password is None else password
         if not isinstance(ssid, str) or not ssid or len(ssid.encode()) > _SSID_MAX:
             raise ValueError("bad_ssid")
         if any(ord(c) < 32 for c in ssid):
             raise ValueError("bad_ssid")
         if not isinstance(password, str):
             raise ValueError("bad_password")
-        if password and not (8 <= len(password) <= 63 and all(32 <= ord(c) < 127 for c in password)):
-            raise ValueError("bad_password")       # WPA2-PSK: 8-63 printable ASCII
+        if password and not (_HEX_PSK.fullmatch(password) or (
+                8 <= len(password) <= 63 and all(32 <= ord(c) < 127 for c in password))):
+            raise ValueError("bad_password")       # WPA2: 8-63 printable ASCII, or a 64-hex key
         out.update(ssid=ssid, password=password)
     elif action == "country":
         cc = req.get("country")
