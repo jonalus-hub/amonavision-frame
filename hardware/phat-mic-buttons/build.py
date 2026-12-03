@@ -30,6 +30,19 @@ FAB = HERE / "fab"
 LAYERS = "F.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts"
 
 
+def ensure_font():
+    """The wordmark's font (fonts/, SIL OFL) must be known to fontconfig for KiCad to
+    draw it; the Gerbers then carry the glyphs as shapes, so the fab needs nothing."""
+    have = subprocess.run(["fc-list", ":family=Plus Jakarta Sans:style=Bold"], capture_output=True, text=True).stdout
+    if have.strip():
+        return
+    dest = Path.home() / ".local/share/fonts"
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(HERE / "fonts" / "PlusJakartaSans-Bold.ttf", dest)
+    subprocess.run(["fc-cache", "-f"], capture_output=True)
+    print("installed fonts/PlusJakartaSans-Bold.ttf for KiCad")
+
+
 def run(*cmd):
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode != 0:
@@ -115,6 +128,7 @@ def pictures():
 if __name__ == "__main__":
     shutil.rmtree(FAB, ignore_errors=True)
     FAB.mkdir()
+    ensure_font()
     generate.build().Save(str(PCB))
     generate.fill_zones(PCB)
     drc()

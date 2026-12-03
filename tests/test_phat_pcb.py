@@ -96,3 +96,14 @@ def test_jlcpcb_files_match_the_board(fps):
 def test_drc_report_is_clean():
     report = (HW / "fab" / "drc-report.txt").read_text()
     assert "Found 0 DRC violations" in report and "Found 0 unconnected pads" in report
+
+
+def test_website_logo_is_on_the_top_silkscreen():
+    text = PCB.read_text()
+    word = re.search(r'\(gr_text "AmonaVision".*?\n\t\)', text, re.S).group(0)
+    assert '(layer "F.SilkS")' in word and '(face "Plus Jakarta Sans")' in word and "(bold yes)" in word
+    # the mark: three stroke segments + the filled dot, on the top silkscreen
+    segs = re.findall(r'\(gr_line\s+\(start [^)]*\)\s+\(end [^)]*\)\s+\(stroke\s+\(width ([\d.]+)\).*?\(layer "F.SilkS"\)', text, re.S)
+    assert sum(1 for w in segs if abs(float(w) - 0.3756) < 0.01) == 3
+    assert re.search(r'\(gr_circle.*?\(fill yes\).*?\(layer "F.SilkS"\)', text, re.S)
+    assert (HW / "fonts" / "PlusJakartaSans-Bold.ttf").exists() and (HW / "fonts" / "OFL.txt").exists()

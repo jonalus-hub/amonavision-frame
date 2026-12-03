@@ -107,7 +107,18 @@ ROUTES = {
     "I2S_DIN": ("B", SIGNAL, [hdr(38), (hdr(38)[0] + 1.27, 3.5), (hdr(38)[0] + 1.27, 11.0),
                               (39.5, 11.0), (j2(5)[0], 18.0), j2(5)]),
 }
-GND_VIAS = [(10, 9), (16, 22.5), (12, 26), (25, 8), (38.75, 15), (58, 12), (58, 20)]   # clear of the texts
+GND_VIAS = [(5, 14.5), (16, 22.5), (12, 26), (25, 7.6), (38.75, 15), (58, 12), (58, 20)]   # clear of logo/texts
+
+# --- logo: the website's header mark (jonalus-hub/amonavision-web, index.html) ---------
+# A zigzag "AV" stroke with round caps/joins and a dot inside the A, in a
+# 1660 x 1150 viewBox; next to it the "AmonaVision" wordmark in Plus Jakarta Sans
+# Bold, laid out like the site's header (mark 28 px tall, 12 px gap, text 18.4 px).
+LOGO_VIEWBOX = (100, 330, 1660, 1150)
+LOGO_LINE = [(163, 1406), (696, 400), (1220, 1416), (1690, 408)]
+LOGO_STROKE = 96
+LOGO_DOT = (696, 1112, 89)
+LOGO_X, LOGO_CY, LOGO_H = 7.0, 11.0, 4.5          # left edge, vertical centre, height (mm)
+WORDMARK_FONT = "Plus Jakarta Sans"                # fonts/PlusJakartaSans-Bold.ttf (SIL OFL)
 
 
 # ------------------------------------------------------------------------------------------
@@ -181,6 +192,50 @@ def text(board, s, x, y, size, layer=pcbnew.F_SilkS, bold=False):
     if layer == pcbnew.B_SilkS:
         t.SetMirrored(True)
     board.Add(t)
+
+
+def add_logo(board):
+    """The mark, drawn exactly: segments (KiCad's round ends make the round joins)
+    and a filled dot; then the wordmark, left-aligned and centred on the mark."""
+    vx, vy, vw, vh = LOGO_VIEWBOX
+    k = LOGO_H / vh
+    top = LOGO_CY - LOGO_H / 2
+
+    def pt(u, v):
+        return mm(LOGO_X + (u - vx) * k, top + (v - vy) * k)
+
+    for a, b in zip(LOGO_LINE, LOGO_LINE[1:]):
+        seg = pcbnew.PCB_SHAPE(board)
+        seg.SetShape(pcbnew.SHAPE_T_SEGMENT)
+        seg.SetLayer(pcbnew.F_SilkS)
+        seg.SetWidth(FromMM(LOGO_STROKE * k))
+        seg.SetStart(pt(*a))
+        seg.SetEnd(pt(*b))
+        board.Add(seg)
+    cu, cv, r = LOGO_DOT
+    dot = pcbnew.PCB_SHAPE(board)
+    dot.SetShape(pcbnew.SHAPE_T_CIRCLE)
+    dot.SetLayer(pcbnew.F_SilkS)
+    dot.SetFilled(True)
+    dot.SetWidth(0)
+    dot.SetCenter(pt(cu, cv))
+    dot.SetEnd(pt(cu + r, cv))
+    board.Add(dot)
+
+    px = LOGO_H / 28                                   # one "px" of the site's header
+    t = pcbnew.PCB_TEXT(board)
+    t.SetText("AmonaVision")
+    t.SetLayer(pcbnew.F_SilkS)
+    t.SetUnresolvedFontName(WORDMARK_FONT)
+    t.SetBold(True)
+    if not t.ResolveFont(None) or t.GetFontName() != WORDMARK_FONT:   # via fontconfig
+        sys.exit(f"font '{WORDMARK_FONT}' not installed — see fonts/ (build.py installs it)")
+    t.SetTextSize(mm(18.4 * px, 18.4 * px))
+    t.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_LEFT)
+    t.SetVertJustify(pcbnew.GR_TEXT_V_ALIGN_CENTER)
+    t.SetPosition(mm(LOGO_X + vw * k + 12 * px, LOGO_CY))
+    board.Add(t)
+    return LOGO_X + vw * k + 12 * px                   # where the wordmark starts
 
 
 def zone(board, net, layer):
@@ -273,8 +328,15 @@ def build() -> pcbnew.BOARD:
         board.Add(v)
 
     # Silkscreen: what plugs where, readable without the docs
-    text(board, "AmonaVision", 11.5, 12.0, 1.6, bold=True)
-    text(board, f"mic + buttons pHAT {VERSION}", 11.5, 14.6, 0.8)
+    word_x = add_logo(board)
+    sub = pcbnew.PCB_TEXT(board)
+    sub.SetText(f"mic + buttons pHAT {VERSION}")
+    sub.SetLayer(pcbnew.F_SilkS)
+    sub.SetTextSize(mm(0.8, 0.8))
+    sub.SetTextThickness(FromMM(0.12))
+    sub.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_LEFT)
+    sub.SetPosition(mm(word_x, 14.6))
+    board.Add(sub)
     text(board, "MIC I2S", J2_X + 2.5 * XH, 20.8, 0.8, bold=True)
     text(board, "BUTTONS", J3_X + 2.0 * XH, 20.8, 0.8, bold=True)
     for i, lab in enumerate(J2_LABELS, 1):
