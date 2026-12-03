@@ -107,12 +107,14 @@ def setup_active(state: dict | None = None) -> bool:
 def submit_request(action: str, **data) -> str:
     """Queue a request for the daemon; returns its id (to look up the result)."""
     clean = validate_request({"action": action, **data})
-    rid = f"{int(time.time() * 1000)}-{secrets.token_hex(4)}"
+    # Nanoseconds first: the daemon handles requests in file-name order, so two
+    # sent in the same millisecond (e.g. save + restart) keep their order
+    rid = f"{time.time_ns()}-{secrets.token_hex(4)}"
     write_json(requests_dir() / f"{rid}.json", {"id": rid, **clean}, mode=0o660)
     return rid
 
 
-REQUEST_ID = re.compile(r"[0-9]{10,16}-[0-9a-f]{8}")
+REQUEST_ID = re.compile(r"[0-9]{10,20}-[0-9a-f]{8}")
 
 
 def read_result(rid: str) -> dict | None:

@@ -439,3 +439,8 @@ def test_bad_and_odd_request_files_run_nothing(d, run_dir):
     assert list(reqs.iterdir()) == []
     assert common.read_result("1700000000000-deadbeef")["code"] == "bad_ssid"
     assert state()["mode"] == "normal" and not any(isinstance(e, tuple) for e in d.fnet.log)
+
+
+def test_requests_keep_their_order_even_within_one_millisecond(run_dir):
+    ids = [common.submit_request(a) for a in ("enter_setup", "restart_app", "exit_setup") * 5]
+    assert sorted(ids) == ids
