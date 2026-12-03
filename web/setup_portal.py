@@ -25,8 +25,11 @@ from pathlib import Path
 from flask import Flask, redirect, render_template, request, session
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+# Run as a script (the unit does), web/ is first on sys.path and "import app"
+# would find web/app.py — the dashboard — before the app/ package (which has no
+# __init__.py). Take web/ off the path and put the project root first.
+sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != Path(__file__).resolve().parent]
+sys.path.insert(0, str(ROOT))
 
 from app.netsetup import common, envfile  # noqa: E402
 

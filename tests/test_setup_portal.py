@@ -146,3 +146,14 @@ def test_daemon_result_is_shown_once(client):
     first = csrf(client)[1]
     assert "No se pudo conectar a «Casa»" in first
     assert "No se pudo conectar" not in csrf(client)[1]
+
+
+def test_runs_as_a_script_like_the_unit_does():
+    """`python web/setup_portal.py` must import the app/ package, not web/app.py (the dashboard)."""
+    import subprocess
+    import sys
+    from conftest import PROJECT_ROOT
+    p = subprocess.run([sys.executable, "web/setup_portal.py", "--help"], cwd=PROJECT_ROOT,
+                       capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stderr[-2000:]
+    assert "--port" in p.stdout

@@ -43,12 +43,14 @@ TAILSCALE_REFRESH = 60
 PORTAL_UNIT = "amonavision-setup-portal.service"
 APP_UNITS = ("amonavision.service", "amonavision-web.service")
 MAX_REQUEST_BYTES = 4096
+# systemd StateDirectory; overridable for a dry run without root
+STATE_DIR = Path(os.environ.get("AMONAVISION_NETSETUP_STATE", "/var/lib/amonavision-netsetup"))
 
 
 class Daemon:
     def __init__(self, net: Net, tailscale: Tailscale, *, systemctl=None,
                  clock=time.monotonic, wall=time.time,
-                 pending_path: Path = Path("/var/lib/amonavision-netsetup/tailscale-pending.json"),
+                 pending_path: Path = STATE_DIR / "tailscale-pending.json",
                  app_group: str | None = None):
         self.net = net
         self.ts = tailscale
