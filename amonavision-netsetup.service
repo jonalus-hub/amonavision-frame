@@ -1,0 +1,27 @@
+[Unit]
+Description=AmonaVision Wi-Fi set-up (own hotspot + set-up page when the frame has no network)
+# Ported from the idea of maker-community/PiWiFiAP (MIT). See app/netsetup/daemon.py.
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=__APP_DIR__
+# Standard library only: the system python3, not the app's venv
+ExecStart=/usr/bin/python3 -m app.netsetup.daemon
+Environment=PYTHONUNBUFFERED=1
+# The app user's group may read the state and drop requests (app/netsetup/common.py)
+Environment=AMONAVISION_APP_GROUP=__APP_USER__
+RuntimeDirectory=amonavision-netsetup
+RuntimeDirectoryMode=0750
+# Tailscale settings waiting for the frame to be online (0600)
+StateDirectory=amonavision-netsetup
+StateDirectoryMode=0700
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
