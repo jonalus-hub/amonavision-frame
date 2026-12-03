@@ -5,14 +5,16 @@ A 65 x 30 mm board (Raspberry Pi Zero size, pHAT) that sits on the Pi's 40-pin
 header (Pi Zero or Pi 4) through a 2x20 female socket on its underside, and
 gives the frame two latching JST XH connectors:
 
-  J2 MIC (I2S MEMS mic, e.g. INMP441), JST XH 6 pins:
-     1 3V3   2 GND   3 SCK = BCLK (GPIO18)   4 WS (GPIO19)   5 SD = DIN (GPIO20)
-     6 L/R, tied to GND on the board -> the mic is the left channel (as on AV3)
+  J2 MIC, JST XH 6 pins, in the order of the Adafruit I2S MEMS mic breakout's
+  header (3V GND BCLK DOUT LRCL SEL), so a straight 6-wire cable fits:
+     1 3V   2 GND   3 BCLK (GPIO18)   4 DOUT (GPIO20)   5 LRCL = WS (GPIO19)
+     6 SEL, tied to GND -> the mic is the left channel (as on AV3; the breakout
+       also pulls SEL down itself)
   J3 BUTTONS, JST XH 5 pins, same order as the frame's button cable:
      1 previous (GPIO6)   2 play (GPIO13)   3 record (GPIO16)   4 next (GPIO26)   5 GND
 
-plus 100 nF + 10 uF on the mic's 3V3 (the buzz heard in the recordings), and
-four M2.5 holes at the Pi's own positions. Buttons switch to GND; the Pi's
+and four M2.5 holes at the Pi's own positions. No decoupling here: the Adafruit
+breakout has 0.1 uF + 1 uF next to the mic. Buttons switch to GND; the Pi's
 internal pull-ups (gpiozero) do the rest.
 
 Run with the system python3 (KiCad 9's pcbnew module):  python3 generate.py
@@ -30,7 +32,7 @@ from pcbnew import FromMM, VECTOR2I
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "amonavision-phat.kicad_pcb"
 FP_DIR = Path("/usr/share/kicad/footprints")
-VERSION = "v1.0"
+VERSION = "v1.1"
 
 # --- board -------------------------------------------------------------------------
 W, H, CORNER = 65.0, 30.0, 3.0
@@ -55,9 +57,9 @@ PI_NETS = {
 
 # --- connectors ---------------------------------------------------------------------
 CONN_Y = 24.5
-J2_X, J2_NETS = 22.5, ["+3V3", "GND", "I2S_BCLK", "I2S_WS", "I2S_DIN", "GND"]
+J2_X, J2_NETS = 22.5, ["+3V3", "GND", "I2S_BCLK", "I2S_DIN", "I2S_WS", "GND"]   # Adafruit order
 J3_X, J3_NETS = 42.5, ["BTN_PREV", "BTN_PLAY", "BTN_REC", "BTN_NEXT", "GND"]
-J2_LABELS = ["3V3", "GND", "SCK", "WS", "SD", "LR"]
+J2_LABELS = ["3V", "GND", "BCLK", "DOUT", "LRCL", "SEL"]   # the breakout's own pin names
 J3_LABELS = ["PRV", "PLY", "REC", "NXT", "GND"]   # 0.8 mm text in a 2.5 mm pitch
 XH = 2.5
 
@@ -78,10 +80,6 @@ PARTS = {
                value="B6B-XH-A (MIC)", lcsc="C144397", pos=j2(1)),
     "J3": dict(lib="Connector_JST", fp="JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical",
                value="B5B-XH-A (BUTTONS)", lcsc="C157991", pos=j3(1)),
-    "C1": dict(lib="Capacitor_SMD", fp="C_0603_1608Metric", value="100nF", lcsc="C14663",
-               pos=(J2_X + 0.775, 19.5)),
-    "C2": dict(lib="Capacitor_SMD", fp="C_0603_1608Metric", value="10uF", lcsc="C19702",
-               pos=(J2_X + 0.775, 17.5)),
 }
 
 # --- tracks --------------------------------------------------------------------------------
@@ -94,19 +92,25 @@ def l45(start, turn_y, end):
     return [start, (sx, turn_y), (ex, round(turn_y + abs(sx - ex), 3)), end]
 
 
-# Top: buttons + 3V3. Bottom: the three I2S lines, which cross under the buttons.
+# Top: buttons + 3V3. Bottom: the I2S lines, which cross under the buttons.
 # REC (pin 36) and the I2S lines from even pins leave between two odd-row pads.
-ROUTES = {
-    "+3V3": ("F", POWER, l45(hdr(17), 10.0, j2(1))),
-    "BTN_PREV": ("F", SIGNAL, l45(hdr(31), 12.0, j3(1))),
-    "BTN_PLAY": ("F", SIGNAL, l45(hdr(33), 13.0, j3(2))),
-    "BTN_REC": ("F", SIGNAL, [hdr(36)] + l45((hdr(36)[0] + 1.27, 3.5), 14.0, j3(3))),
-    "BTN_NEXT": ("F", SIGNAL, l45(hdr(37), 15.0, j3(4))),
-    "I2S_BCLK": ("B", SIGNAL, [hdr(12)] + l45((hdr(12)[0] + 1.27, 3.5), 8.0, j2(3))),
-    "I2S_WS": ("B", SIGNAL, [hdr(35), (hdr(35)[0], 9.0), (37.0, 9.0), (j2(4)[0], 16.0), j2(4)]),
-    "I2S_DIN": ("B", SIGNAL, [hdr(38), (hdr(38)[0] + 1.27, 3.5), (hdr(38)[0] + 1.27, 11.0),
-                              (39.5, 11.0), (j2(5)[0], 18.0), j2(5)]),
-}
+# DOUT (pin 38) runs left at y=9 to J2 pin 4; LRCL (pin 35) must end to its right
+# (J2 pin 5), so it starts on top, between the PLAY and REC tracks, and drops to
+# the bottom below DOUT (via at y=12.5) — the two never cross.
+WS_VIA = (hdr(35)[0], 12.5)
+ROUTES = [
+    ("+3V3", "F", POWER, l45(hdr(17), 10.0, j2(1))),
+    ("BTN_PREV", "F", SIGNAL, l45(hdr(31), 12.0, j3(1))),
+    ("BTN_PLAY", "F", SIGNAL, l45(hdr(33), 13.0, j3(2))),
+    ("BTN_REC", "F", SIGNAL, [hdr(36)] + l45((hdr(36)[0] + 1.27, 3.5), 14.0, j3(3))),
+    ("BTN_NEXT", "F", SIGNAL, l45(hdr(37), 15.0, j3(4))),
+    ("I2S_BCLK", "B", SIGNAL, [hdr(12)] + l45((hdr(12)[0] + 1.27, 3.5), 8.0, j2(3))),
+    ("I2S_DIN", "B", SIGNAL, [hdr(38), (hdr(38)[0] + 1.27, 3.5), (hdr(38)[0] + 1.27, 9.0),
+                              (37.0, 9.0), (j2(4)[0], 16.0), j2(4)]),
+    ("I2S_WS", "F", SIGNAL, [hdr(35), WS_VIA]),
+    ("I2S_WS", "B", SIGNAL, [WS_VIA, (39.5, WS_VIA[1]), (j2(5)[0], 19.5), j2(5)]),
+]
+SIGNAL_VIAS = [("I2S_WS", WS_VIA)]
 GND_VIAS = [(5, 14.5), (16, 22.5), (12, 26), (25, 7.6), (38.75, 15), (58, 12), (58, 20)]   # clear of logo/texts
 
 # --- logo: the website's header mark (jonalus-hub/amonavision-web, index.html) ---------
@@ -182,12 +186,12 @@ def place_header(board, fp):
     sys.exit("no orientation of the 2x20 socket matches the Pi header")
 
 
-def text(board, s, x, y, size, layer=pcbnew.F_SilkS, bold=False):
+def text(board, s, x, y, size, layer=pcbnew.F_SilkS, bold=False, width=None):
     t = pcbnew.PCB_TEXT(board)
     t.SetText(s)
     t.SetPosition(mm(x, y))
     t.SetLayer(layer)
-    t.SetTextSize(mm(size, size))
+    t.SetTextSize(mm(width or size, size))
     t.SetTextThickness(FromMM(max(0.12, size * (0.2 if bold else 0.15))))
     if layer == pcbnew.B_SilkS:
         t.SetMirrored(True)
@@ -296,9 +300,6 @@ def build() -> pcbnew.BOARD:
         elif ref == "J3":
             for p in fp.Pads():
                 p.SetNet(nets[J3_NETS[int(p.GetNumber()) - 1]])
-        else:                                       # C1/C2: pad 1 on 3V3, pad 2 to GND
-            for p in fp.Pads():
-                p.SetNet(nets["+3V3" if p.GetNumber() == "1" else "GND"])
 
     for i, (x, y) in enumerate(HOLES, 1):
         h = pcbnew.FootprintLoad(str(FP_DIR / "MountingHole.pretty"), "MountingHole_2.7mm_M2.5")
@@ -307,7 +308,7 @@ def build() -> pcbnew.BOARD:
         h.Reference().SetVisible(False)
         board.Add(h)
 
-    for net, (side, width, pts) in ROUTES.items():
+    for net, side, width, pts in ROUTES:
         layer = pcbnew.F_Cu if side == "F" else pcbnew.B_Cu
         for a, b in zip(pts, pts[1:]):
             if a == b:
@@ -319,12 +320,12 @@ def build() -> pcbnew.BOARD:
             t.SetLayer(layer)
             t.SetNet(nets[net])
             board.Add(t)
-    for x, y in GND_VIAS:
+    for net, (x, y) in [("GND", p) for p in GND_VIAS] + SIGNAL_VIAS:
         v = pcbnew.PCB_VIA(board)
         v.SetPosition(mm(x, y))
         v.SetWidth(pcbnew.F_Cu, FromMM(0.6))   # KiCad 9: per-layer padstack (one size here)
         v.SetDrill(FromMM(0.3))
-        v.SetNet(nets["GND"])
+        v.SetNet(nets[net])
         board.Add(v)
 
     # Silkscreen: what plugs where, readable without the docs
@@ -340,12 +341,12 @@ def build() -> pcbnew.BOARD:
     text(board, "MIC I2S", J2_X + 2.5 * XH, 20.8, 0.8, bold=True)
     text(board, "BUTTONS", J3_X + 2.0 * XH, 20.8, 0.8, bold=True)
     for i, lab in enumerate(J2_LABELS, 1):
-        text(board, lab, j2(i)[0], 29.1, 0.8)
+        text(board, lab, j2(i)[0], 29.1, 0.8, width=0.55)     # 4 letters in a 2.5 mm pitch
     for i, lab in enumerate(J3_LABELS, 1):
         text(board, lab, j3(i)[0], 29.1, 0.8)
     text(board, "1", hdr(1)[0], 7.0, 0.8)
     text(board, "BUTTONS  PRV=GPIO6  PLY=13  REC=16  NXT=26", 32.5, 17.6, 0.8, pcbnew.B_SilkS)
-    text(board, "MIC I2S  SCK=GPIO18  WS=19  SD=20  LR=GND", 32.5, 19.2, 0.8, pcbnew.B_SilkS)
+    text(board, "MIC  BCLK=GPIO18  DOUT=20  LRCL=19  SEL=GND", 32.5, 19.2, 0.8, pcbnew.B_SilkS)
     text(board, "JLCJLCJLCJLC", 32.5, 14.0, 0.8, pcbnew.B_SilkS)   # where JLCPCB prints its order number
 
     zone(board, nets["GND"], pcbnew.F_Cu)

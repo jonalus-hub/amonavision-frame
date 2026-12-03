@@ -19,19 +19,23 @@ phantom button presses of November 2026 came from flux on such a board.
 
 ## Pinout
 
-**J2 MIC (JST XH 6, B6B-XH-A)** — for an I2S MEMS mic such as the INMP441:
+**J2 MIC (JST XH 6, B6B-XH-A)**, in the **same order as the header of the
+Adafruit I2S MEMS microphone breakout** (3V, GND, BCLK, DOUT, LRCL, SEL), so a
+straight 6-wire cable connects them pin for pin:
 
-| J2 | Mic pin | Pi |
+| J2 | Breakout pin | Pi |
 |---|---|---|
-| 1 | VDD | 3V3 (pin 17) |
+| 1 | 3V | 3V3 (pin 17) |
 | 2 | GND | GND |
-| 3 | SCK | GPIO18 / PCM_CLK (pin 12) |
-| 4 | WS | GPIO19 / PCM_FS (pin 35) |
-| 5 | SD | GPIO20 / PCM_DIN (pin 38) |
-| 6 | L/R | GND on the board → the mic is the left channel (as on AmonaVision3) |
+| 3 | BCLK | GPIO18 / PCM_CLK (pin 12) |
+| 4 | DOUT | GPIO20 / PCM_DIN (pin 38) |
+| 5 | LRCL | GPIO19 / PCM_FS (pin 35) |
+| 6 | SEL | GND on the board → left channel (as on AmonaVision3; the breakout also pulls SEL down) |
 
-100 nF + 10 µF (C1, C2) next to J2 decouple the mic's 3V3, against the buzz in
-the recordings (about 105 Hz with harmonics).
+No capacitors on this board: the breakout already decouples the mic, with
+0.1 µF + 1 µF next to it. That was checked in Adafruit's published schematic
+(ICS-43434 version). Its header order is checked there too; if you have the
+older SPH0645 version, compare its silkscreen with the table.
 
 **J3 BUTTONS (JST XH 5, B5B-XH-A)**, the same order as the frame's button cable.
 Each button closes to GND; the Pi's internal pull-ups do the rest.
@@ -82,8 +86,6 @@ GPIO18 is the mic's clock: no PWM fan overlay on it (`dtoverlay=pwm,pin=18`).
    | J1 | 2×20 female header, 2.54 mm, through-hole (bottom) | C50982 (alternatives: C2685093, C429949) |
    | J2 | JST B6B-XH-A | C144397 |
    | J3 | JST B5B-XH-A | C157991 |
-   | C1 | 100 nF 0603 X7R | C14663 (basic part) |
-   | C2 | 10 µF 0603 X5R | C19702 (basic part) |
 
 4. In JLCPCB's **placement preview**, check that each part sits on its pads: the
    JST latch faces the board edge, and pin 1 of J1 is next to the "1" printed
@@ -112,8 +114,9 @@ python -m pytest tests/test_phat_pcb.py
 - Fit on a Pi 4 with a heatsink or fan: the pHAT covers the top 30 mm of the
   board, close to the SoC, about 11 mm above the Pi.
 - JLCPCB's reading of the CPL rotations for the JST and the bottom socket (step 4).
-- Whether the decoupling capacitors lower the buzz enough. The software
-  cleanup (voice_cleanup) stays on either way.
+- The buzz in the recordings: the software cleanup (voice_cleanup) handles it.
+  A digital MEMS mic rejects supply ripple well, so it probably isn't coming in
+  through the 3V3.
 
 The font in `fonts/` is a static Bold instance of the website's variable Plus
 Jakarta Sans (weight 700, overlapping contours merged). Without the merge,

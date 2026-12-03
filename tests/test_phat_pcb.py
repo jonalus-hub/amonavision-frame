@@ -67,18 +67,19 @@ def test_power_and_ground(fps):
     assert not used & {27, 28}, "the HAT EEPROM pins stay free"
 
 
-def test_mic_connector_pinout(fps):
-    assert fps["J2"]["pads"] == {"1": "+3V3", "2": "GND", "3": "I2S_BCLK", "4": "I2S_WS", "5": "I2S_DIN", "6": "GND"}
+def test_mic_connector_matches_the_adafruit_breakout_header(fps):
+    # Adafruit I2S MEMS mic breakout, header order: 3V GND BCLK DOUT LRCL SEL (SEL low = left)
+    assert fps["J2"]["pads"] == {"1": "+3V3", "2": "GND", "3": "I2S_BCLK", "4": "I2S_DIN", "5": "I2S_WS", "6": "GND"}
 
 
 def test_buttons_connector_keeps_the_frames_cable_order(fps):
     assert fps["J3"]["pads"] == {"1": "BTN_PREV", "2": "BTN_PLAY", "3": "BTN_REC", "4": "BTN_NEXT", "5": "GND"}
 
 
-def test_mic_decoupling_and_socket_side(fps):
-    for c in ("C1", "C2"):
-        assert fps[c]["pads"] == {"1": "+3V3", "2": "GND"}
+def test_socket_side_and_no_extra_parts(fps):
     assert fps["J1"]["back"], "the 2x20 socket is on the underside, facing the Pi"
+    # the breakout decouples the mic itself (0.1 uF + 1 uF): only connectors here
+    assert {r for r, f in fps.items() if f["lcsc"]} == {"J1", "J2", "J3"}
 
 
 def test_jlcpcb_files_match_the_board(fps):
