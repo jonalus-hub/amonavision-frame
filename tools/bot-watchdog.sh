@@ -135,6 +135,16 @@ escalate_to_reboot() {
     exit 0
 }
 
+# ── Wi-Fi set-up hotspot: hands off ────────────────────────────────────────────
+# While the frame runs its own set-up hotspot (amonavision-netsetup, app/netsetup)
+# it is offline on purpose and someone may be configuring it: no Wi-Fi
+# re-activation, no restarts, no reboot escalation until it is back to normal.
+NETSETUP_STATE=/run/amonavision-netsetup/state.json
+if grep -qE '"mode": "(hotspot|connecting)"' "$NETSETUP_STATE" 2>/dev/null; then
+    save_state
+    exit 0
+fi
+
 # ── 4G dongle: health log + self-healing ──────────────────────────────────────
 # The deployed stick (ZTE MF833U1) runs in router/ECM mode: it dials LTE by
 # itself and shows up as plain USB-Ethernet (cdc_ether -> eth1) with its own

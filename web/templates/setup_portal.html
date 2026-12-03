@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ t.title }}</title>
+{# No external files: the phone has no internet while it is on the hotspot #}
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#111418);--card:light-dark(#fff,#1b2027);--ink:light-dark(#15181d,#e9ecf0);--mute:light-dark(#5c6470,#9aa3ae);--line:light-dark(#dde1e7,#2c333c);--accent:#1f7a5a;--err:#c0392b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:26px;margin:4px 0 4px;line-height:1.15}
+.intro{color:var(--mute);margin:0 0 18px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:0 0 14px}
+h2{font-size:18px;margin:0 0 10px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+h2 small{font-size:13px;font-weight:500;color:var(--mute)}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+button{margin-top:14px;width:100%;font:inherit;font-weight:600;padding:12px;border:0;border-radius:8px;background:var(--accent);color:#fff}
+button.quiet{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.msg{border-radius:8px;padding:10px 12px;margin:0 0 12px;font-size:15px}
+.msg.ok{background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.msg.error{background:color-mix(in srgb,var(--err) 15%,transparent)}
+.pill{display:inline-block;font-size:13px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);margin:2px 4px 2px 0}
+.set{color:var(--accent)}
+.unset{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+  <h1>{{ t.title }}</h1>
+  <p class="intro">{{ t.intro }}</p>
+
+  {% for kind, text in msgs %}<div class="msg {{ kind }}">{{ text }}</div>{% endfor %}
+
+  <section>
+    <h2>{{ t.status }}</h2>
+    <p style="margin:0">{{ t.mode_hotspot_manual if st.reason == 'manual' else t.mode_hotspot_offline }}</p>
+    <p class="hint">{{ t.saved }}:
+      {% for s in st.saved or [] %}<span class="pill">{{ s }}</span>{% else %}{{ t.none }}{% endfor %}</p>
+  </section>
+
+  <section>
+    <h2>{{ t.wifi }}</h2>
+    <form method="post" action="/wifi" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="ssid">{{ t.network }}</label>
+      <select id="ssid" name="ssid">
+        {% for n in st.scan or [] %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }}%{{ '' if n.secure else ' 🔓' }}</option>{% endfor %}
+        <option value="">{{ t.other }}</option>
+      </select>
+      <label for="ssid_other">{{ t.name }}</label>
+      <input id="ssid_other" name="ssid_other" maxlength="32" autocapitalize="off" spellcheck="false">
+      <label for="password">{{ t.password }}</label>
+      <input id="password" name="password" type="password" maxlength="63" autocapitalize="off" spellcheck="false">
+      <p class="hint">{{ t.open_hint }}</p>
+      <button>{{ t.connect }}</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>{{ t.country }}</h2>
+    <form method="post" action="/country">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input id="country" name="country" list="countries" maxlength="2" pattern="[A-Za-z]{2}" required
+             autocapitalize="characters" aria-label="{{ t.country }}">
+      <datalist id="countries">{% for c in countries %}<option value="{{ c }}">{% endfor %}</datalist>
+      <p class="hint">{{ t.country_hint }}</p>
+      <button class="quiet">{{ t.save }}</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>{{ t.bot }} <small>{{ t.token }}: <span class="{{ 'set' if bot.TELEGRAM_BOT_TOKEN else 'unset' }}">{{ t.set if bot.TELEGRAM_BOT_TOKEN else t.unset }}</span></small></h2>
+    <form method="post" action="/bot" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="token">{{ t.token }}</label>
+      <input id="token" name="token" type="password" autocapitalize="off" spellcheck="false">
+      <label for="group">{{ t.group }} · <span class="{{ 'set' if bot.TELEGRAM_GROUP_CHAT_ID else 'unset' }}">{{ t.set if bot.TELEGRAM_GROUP_CHAT_ID else t.unset }}</span></label>
+      <input id="group" name="group" inputmode="numeric" placeholder="-100…">
+      <label for="admin">{{ t.admin }} · <span class="{{ 'set' if bot.TELEGRAM_ADMIN_CHAT_ID else 'unset' }}">{{ t.set if bot.TELEGRAM_ADMIN_CHAT_ID else t.unset }}</span></label>
+      <input id="admin" name="admin" inputmode="numeric">
+      <p class="hint">{{ t.keep_hint }} {{ t.bot_hint }}</p>
+      <button class="quiet">{{ t.save }}</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>{{ t.tailscale }} <small>{% if st.tailscale and st.tailscale.pending %}{{ t.ts_pending }}{% elif st.tailscale and st.tailscale.state %}{{ st.tailscale.state }}{% if st.tailscale.ip %} · {{ st.tailscale.ip }}{% endif %}{% endif %}</small></h2>
+    <form method="post" action="/tailscale" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="authkey">{{ t.authkey }}</label>
+      <input id="authkey" name="authkey" type="password" required autocapitalize="off" spellcheck="false">
+      <label for="hostname">{{ t.hostname }}</label>
+      <input id="hostname" name="hostname" required value="{{ (st.tailscale.hostname if st.tailscale and st.tailscale.hostname else 'amonavision') }}"
+             pattern="[a-z0-9-]{1,63}" autocapitalize="off" spellcheck="false">
+      <p class="hint">{{ t.ts_hint }}</p>
+      <button class="quiet">{{ t.save }}</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>{{ t.panel }} <small class="{{ 'set' if bot.WEB_PASSWORD else 'unset' }}">{{ t.set if bot.WEB_PASSWORD else t.unset }}</small></h2>
+    <form method="post" action="/panel" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="web_password">{{ t.new_pw }}</label>
+      <input id="web_password" name="web_password" type="password" minlength="8" required>
+      <label for="web_password2">{{ t.repeat }}</label>
+      <input id="web_password2" name="web_password2" type="password" minlength="8" required>
+      <p class="hint">{{ t.bot_hint }}</p>
+      <button class="quiet">{{ t.save }}</button>
+    </form>
+  </section>
+
+  <form method="post" action="/exit">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="quiet">{{ t.exit }}</button>
+    <p class="hint">{{ t.exit_hint }}</p>
+  </form>
+</main>
+</body>
+</html>

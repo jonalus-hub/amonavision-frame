@@ -1,0 +1,25 @@
+[Unit]
+Description=AmonaVision Wi-Fi set-up page on http://10.42.0.1/ (started by amonavision-netsetup while its hotspot is up)
+# Not enabled at boot: only amonavision-netsetup.service starts and stops it.
+
+[Service]
+Type=simple
+User=__APP_USER__
+Group=__APP_USER__
+WorkingDirectory=__APP_DIR__
+Environment=PYTHONUNBUFFERED=1
+ExecStart=__APP_DIR__/venv/bin/python3 __APP_DIR__/web/setup_portal.py --host 10.42.0.1 --port 80
+# Port 80, so phones' "sign in to network" prompt finds it — without running as root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryMax=192M
+Restart=on-failure
+RestartSec=3
+StandardOutput=null
+StandardError=journal

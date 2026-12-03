@@ -160,8 +160,11 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
     samba \
     modemmanager usb-modeswitch usb-modeswitch-data libmbim-utils libqmi-utils \
     fake-hwclock rfkill \
+    iw dnsmasq-base \
     uhubctl
 # uhubctl: /screen power-cycles the panel through the Pi's USB ports.
+# iw + dnsmasq-base: the Wi-Fi set-up hotspot (station count, Wi-Fi country;
+#   DHCP/DNS for NetworkManager's shared connection).
 # modemmanager + usb-modeswitch: HiLink/NCM dongles (e.g. ZTE cdc_ether) work
 #   without these, but serial/QMI/MBIM dongles need mode-switching + ModemManager
 #   to ever come online. Installing them makes the 4G path dongle-agnostic.
@@ -950,6 +953,19 @@ else
     warn "  Add WEB_PASSWORD=<shared-password> to $APP_DIR/.env, then:"
     warn "  sudo systemctl start amonavision-web"
 fi
+
+step "Installing the Wi-Fi set-up hotspot (amonavision-netsetup)..."
+# No network for 3 min, or previous + next held 10 s: the frame opens its own
+# Wi-Fi "AmonaVision-xxxx" (password on its screen) with a set-up page on
+# http://10.42.0.1/ for the Wi-Fi, the bot, Tailscale and the dashboard password.
+mkdir -p /etc/NetworkManager/dnsmasq-shared.d
+install -m 0644 "$SCRIPT_DIR/config/networkmanager/amonavision-captive.conf" \
+    /etc/NetworkManager/dnsmasq-shared.d/amonavision-captive.conf
+install_unit amonavision-netsetup.service
+install_unit amonavision-setup-portal.service
+systemctl daemon-reload
+systemctl enable --now amonavision-netsetup.service
+ok "Wi-Fi set-up: hotspot after 3 min offline, or hold previous + next 10 s on the frame"
 
 # ═══════════════════════════════════════════════════════════════════════════════
 hdr "HEALTH CHECK"

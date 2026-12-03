@@ -23,6 +23,8 @@ from app import hal
 from app.hal.layout import compute_layout
 from app.video import (DisplayHandoff, DrmTarget, FfpyplayerBackend, Heartbeat, MpvBackend,
                        VideoEvent, read_video_config, run_dir)
+from app.netsetup import common as netsetup
+from app.netsetup import screen as setup_screen
 import imageio_ffmpeg
 import subprocess
 
@@ -71,6 +73,13 @@ ACTION_KEYS = {
 # tap on the record button (or a ghost press on its GPIO) otherwise sends an
 # empty voice note to the family (2026-10-02 00:13, 0.1 s).
 MIN_RECORDING_SECONDS = 1.0
+
+# Holding the previous and next buttons together this long opens (or leaves)
+# the Wi-Fi set-up hotspot (app/netsetup, amonavision-netsetup.service).
+SETUP_COMBO_SECONDS = 10.0
+# ...and the two presses must start within this many seconds of each other, so a
+# button whose release got lost (a flaky board) can't pair with a later press.
+SETUP_COMBO_PAIR_SECONDS = 3.0
 
 # Environment variables
 load_dotenv(PROJECT_ROOT / ".env")
@@ -484,6 +493,13 @@ class ViewerApp:
         self._brightness_file = Path("app/brightness.json")
         self._brightness_mtime = 0.0
         self._brightness_last_check = 0.0
+
+        # --- Wi-Fi set-up hotspot (state from the set-up daemon) ---
+        self._setup_state: dict | None = None   # set while the hotspot is up / connecting
+        self._setup_key = None
+        self._held_keys: dict[int, float] = {}  # arrow buttons held down, since when
+        self._setup_combo_fired = False
+        self._setup_feedback: tuple[str, float] | None = None
 
         self.last_viewed_image = None
         self.last_img_x = 0
@@ -918,6 +934,62 @@ class ViewerApp:
             if self._dim_overlay is not None:
                 self._dim_overlay.set_alpha(int((1 - level / 100) * 255))
             self._needs_redraw = True
+
+    # ------------------------------------------------------------------
+    # Wi-Fi set-up hotspot (app/netsetup)
+    # ------------------------------------------------------------------
+    def _poll_setup_state(self):
+        """Pick up the set-up daemon's state; redraw when what the screen shows changes."""
+        st = netsetup.read_state()
+        st = st if netsetup.setup_active(st) else None
+        key = None if st is None else (st.get("mode"), st.get("reason"), st.get("ssid"), st.get("password"))
+        if key != self._setup_key:
+            if key is not None or self._setup_key is not None:
+                logger.info("Wi-Fi set-up: %s", "off" if st is None else f"{st.get('mode')} ({st.get('reason')})")
+            self._setup_key, self._setup_state = key, st
+            self._needs_redraw = True
+
+    def _setup_full_screen(self) -> bool:
+        st = self._setup_state
+        return bool(st and st.get("mode") == "hotspot" and st.get("reason") == "manual")
+
+    def _setup_key_down(self, key) -> bool:
+        """Track the arrow buttons for the combo. True = swallow the press (full-screen set-up)."""
+        if key in (pygame.K_LEFT, pygame.K_RIGHT):
+            # Steady clock: NTP may jump the wall clock while the buttons are down
+            self._held_keys[key] = time.monotonic()  # a new press replaces a stale one
+        return self._setup_full_screen()
+
+    def _setup_key_up(self, key):
+        if key in (pygame.K_LEFT, pygame.K_RIGHT):
+            self._held_keys.pop(key, None)
+            self._setup_combo_fired = False        # letting go of either re-arms the combo
+
+    def _check_setup_combo(self, now: float):
+        """Both arrows held SETUP_COMBO_SECONDS: ask the daemon to open (or close) the hotspot."""
+        if self._setup_feedback and time.time() >= self._setup_feedback[1]:
+            self._setup_feedback = None
+            self._needs_redraw = True
+        left, right = self._held_keys.get(pygame.K_LEFT), self._held_keys.get(pygame.K_RIGHT)
+        if self._setup_combo_fired or left is None or right is None:
+            return
+        if abs(left - right) > SETUP_COMBO_PAIR_SECONDS:
+            return
+        if now - max(left, right) < SETUP_COMBO_SECONDS:
+            return
+        self._setup_combo_fired = True
+        # Leaving is only from the full-screen card; during an "offline" hotspot the
+        # combo asks for the full-screen card (someone came to fix the frame)
+        action = "exit_setup" if self._setup_full_screen() else "enter_setup"
+        try:
+            netsetup.submit_request(action)
+            logger.info("Wi-Fi set-up: %s requested with the buttons", action)
+            text = "Leaving Wi-Fi set-up\u2026" if action == "exit_setup" else "Opening Wi-Fi set-up\u2026"
+        except Exception:
+            logger.exception("Wi-Fi set-up: could not ask the set-up daemon")
+            text = "Wi-Fi set-up is not available"
+        self._setup_feedback = (text, time.time() + 6)
+        self._needs_redraw = True
 
     # ------------------------------------------------------------------
     # Video player (ffpyplayer) helpers
@@ -1746,6 +1818,12 @@ class ViewerApp:
         # Send-status overlay (drawn on top of any state)
         self._draw_send_status()
 
+        # Wi-Fi set-up hotspot: full-screen card (set-up by buttons) or a corner card
+        if self._setup_state:
+            setup_screen.draw(self.screen, self._setup_state, self._get_font)
+        if self._setup_feedback and time.time() < self._setup_feedback[1]:
+            self._draw_pill(self._setup_feedback[0], self.w // 2, self.h // 2)
+
         # Software brightness dimming overlay (scheduling/refresh happens in run())
         if self._brightness < 100 and self._dim_overlay is not None:
             self.screen.blit(self._dim_overlay, (0, 0))
@@ -1754,6 +1832,8 @@ class ViewerApp:
 
     def _on_key_down(self, key):
         """A button press (GPIO or keyboard) — the same in every state and with either player."""
+        if self._setup_key_down(key):
+            return   # full-screen Wi-Fi set-up: only the previous + next combo counts
         if self.state != "SPLASH" and key in (
             pygame.K_SPACE, pygame.K_r, pygame.K_LEFT, pygame.K_RIGHT
         ):
@@ -1810,6 +1890,7 @@ class ViewerApp:
                         pass
 
     def _on_key_up(self, key):
+        self._setup_key_up(key)
         if key == pygame.K_r and self.is_recording:
             self.stop_recording()
 
@@ -1876,6 +1957,8 @@ class ViewerApp:
                     if now_t - self._brightness_last_check >= 2.0:
                         self._brightness_last_check = now_t
                         self._update_brightness()
+                        self._poll_setup_state()
+                    self._check_setup_combo(time.monotonic())
 
                     # Nothing changes on screen while the hints sit there, so the
                     # only redraw this needs is at the shown<->hidden transition —

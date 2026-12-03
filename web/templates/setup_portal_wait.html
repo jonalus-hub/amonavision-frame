@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ t.connecting_title if ssid else t.left }}</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#111418);--ink:light-dark(#15181d,#e9ecf0);--mute:light-dark(#5c6470,#9aa3ae);--accent:#1f7a5a}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:32px 16px}
+h1{font-size:26px;margin:0 0 12px}
+p{margin:0 0 12px}
+.mute{color:var(--mute)}
+.spin{width:36px;height:36px;border:4px solid color-mix(in srgb,var(--accent) 25%,transparent);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;margin:0 0 18px}
+@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="spin" aria-hidden="true"></div>
+  {% if ssid %}
+  <h1>{{ t.connecting_title }}</h1>
+  <p>{{ t.connecting.format(ssid=ssid) }}</p>
+  <p class="mute">{{ t.connecting_ok.format(hotspot=hotspot) }}</p>
+  <p class="mute">{{ t.connecting_fail.format(hotspot=hotspot, url=url) }}</p>
+  {% else %}
+  <h1>{{ t.left }}</h1>
+  <p class="mute">{{ t.exit_hint }}</p>
+  {% endif %}
+</main>
+</body>
+</html>
