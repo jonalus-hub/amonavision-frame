@@ -17,13 +17,19 @@ and four M2.5 holes at the Pi's own positions. No decoupling here: the Adafruit
 breakout has 0.1 uF + 1 uF next to the mic. Buttons switch to GND; the Pi's
 internal pull-ups (gpiozero) do the rest.
 
-Run with the system python3 (KiCad 9's pcbnew module):  python3 generate.py
-Then build.sh checks it (DRC) and exports the JLCPCB files.
+The schematic (schematic.py) is written from the same data, and this script reads
+its netlist back for the pin names and the no-connect nets, so the two match.
+Normally run through build.py (system python3, KiCad 9's pcbnew module):
+schematic, ERC, this board, DRC with the schematic parity check, JLCPCB files.
 """
 
 from __future__ import annotations
 
+import re
+import subprocess
 import sys
+import tempfile
+import uuid
 from pathlib import Path
 
 import pcbnew
@@ -32,7 +38,41 @@ from pcbnew import FromMM, VECTOR2I
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "amonavision-phat.kicad_pcb"
 FP_DIR = Path("/usr/share/kicad/footprints")
-VERSION = "v1.1"
+VERSION = "v1.2"
+VERSION_DATE = "2026-12-04"     # the schematic's title block; bump with VERSION
+
+# Board <-> schematic link (schematic.py writes the schematic from this same data):
+# each footprint's path is "/" + the UUID of its symbol on the schematic's root sheet.
+SCHEMATIC_FILE = "amonavision-phat.kicad_sch"
+_NS = uuid.UUID("6f1c2d64-5b1e-4f0e-9a7e-0a3c6b1f8e21")   # fixed: stable UUIDs between runs
+
+
+def symbol_uuid(ref: str) -> str:
+    return str(uuid.uuid5(_NS, f"symbol:{ref}"))
+
+
+def schematic_pins() -> dict[tuple[str, str], tuple[str, str, str]]:
+    """(ref, pin) -> (net, pin name, pin type), from the schematic's netlist (kicad-cli).
+    The board takes the pin names/types and the schematic's "unconnected-(...)" nets
+    from here, and its own nets (below) must agree with it: KiCad's schematic parity
+    check (build.py) then finds nothing to update."""
+    sch = HERE / SCHEMATIC_FILE
+    if not sch.exists():
+        sys.exit(f"{SCHEMATIC_FILE} missing: run schematic.py first (build.py does)")
+    with tempfile.TemporaryDirectory() as tmp:
+        net = Path(tmp) / "phat.net"
+        p = subprocess.run(["kicad-cli", "sch", "export", "netlist", "--format", "kicadsexpr",
+                            "-o", str(net), str(sch)], capture_output=True, text=True)
+        if p.returncode != 0:
+            sys.exit(f"netlist export failed:\n{p.stdout}{p.stderr}")
+        text = net.read_text()
+    pins = {}
+    for block in re.split(r"\(net \(code ", text)[1:]:
+        name = re.search(r'\(name "((?:[^"\\]|\\.)*)"\)', block).group(1)
+        for m in re.finditer(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"\)'
+                             r'(?: \(pinfunction "([^"]*)"\))?(?: \(pintype "([^"]*)"\))?', block):
+            pins[(m.group(1), m.group(2))] = (name, m.group(3) or "", m.group(4) or "")
+    return pins
 
 # --- board -------------------------------------------------------------------------
 W, H, CORNER = 65.0, 30.0, 3.0
@@ -50,7 +90,8 @@ def hdr(pin: int) -> tuple[float, float]:
 
 
 PI_NETS = {
-    17: "+3V3", 12: "I2S_BCLK", 35: "I2S_WS", 38: "I2S_DIN",
+    1: "+3V3", 17: "+3V3", 12: "I2S_BCLK", 35: "I2S_WS", 38: "I2S_DIN",   # 1+17 tied, as on the Pi
+    2: "+5V", 4: "+5V",               # 5V unused: 2+4 only tied to each other, as on the Pi
     31: "BTN_PREV", 33: "BTN_PLAY", 36: "BTN_REC", 37: "BTN_NEXT",
     **{p: "GND" for p in (6, 9, 14, 20, 25, 30, 34, 39)},
 }
@@ -75,11 +116,11 @@ def j3(pin: int) -> tuple[float, float]:
 # --- parts (JLCPCB / LCSC) -------------------------------------------------------------
 PARTS = {
     "J1": dict(lib="Connector_PinSocket_2.54mm", fp="PinSocket_2x20_P2.54mm_Vertical",
-               value="2x20 female 2.54mm", lcsc="C50982", side="bottom"),
+               value="RPi 40-pin (2x20 female)", lcsc="C50982", side="bottom"),
     "J2": dict(lib="Connector_JST", fp="JST_XH_B6B-XH-A_1x06_P2.50mm_Vertical",
-               value="B6B-XH-A (MIC)", lcsc="C144397", pos=j2(1)),
+               value="MIC B6B-XH-A", lcsc="C144397", pos=j2(1)),
     "J3": dict(lib="Connector_JST", fp="JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical",
-               value="B5B-XH-A (BUTTONS)", lcsc="C157991", pos=j3(1)),
+               value="BUTTONS B5B-XH-A", lcsc="C157991", pos=j3(1)),
 }
 
 # --- tracks --------------------------------------------------------------------------------
@@ -100,6 +141,10 @@ def l45(start, turn_y, end):
 WS_VIA = (hdr(35)[0], 12.5)
 ROUTES = [
     ("+3V3", "F", POWER, l45(hdr(17), 10.0, j2(1))),
+    ("+3V3", "F", POWER, [hdr(1), (hdr(1)[0], 7.0), (hdr(17)[0], 7.0)]),   # pin 1 joins pin 17's track
+    # The schematic's Pi symbol stacks pins 1+17 (3V3) and 2+4 (5V) as one pin each, because
+    # the Pi joins them; the board joins them too, so it matches. 5V goes nowhere else.
+    ("+5V", "F", POWER, [hdr(2), hdr(4)]),
     ("BTN_PREV", "F", SIGNAL, l45(hdr(31), 12.0, j3(1))),
     ("BTN_PLAY", "F", SIGNAL, l45(hdr(33), 13.0, j3(2))),
     ("BTN_REC", "F", SIGNAL, [hdr(36)] + l45((hdr(36)[0] + 1.27, 3.5), 14.0, j3(3))),
@@ -111,7 +156,7 @@ ROUTES = [
     ("I2S_WS", "B", SIGNAL, [WS_VIA, (39.5, WS_VIA[1]), (j2(5)[0], 19.5), j2(5)]),
 ]
 SIGNAL_VIAS = [("I2S_WS", WS_VIA)]
-GND_VIAS = [(5, 14.5), (16, 22.5), (12, 26), (25, 7.6), (38.75, 15), (58, 12), (58, 20)]   # clear of logo/texts
+GND_VIAS = [(5, 14.5), (16, 22.5), (12, 26), (19.5, 8.2), (38.75, 15), (58, 12), (58, 20)]   # clear of logo/texts/3V3
 
 # --- logo: the website's header mark (jonalus-hub/amonavision-web, index.html) ---------
 # A zigzag "AV" stroke with round caps/joins and a dot inside the A, in a
@@ -153,16 +198,30 @@ def add_outline(board):
         board.Add(s)
 
 
-def load(ref, spec):
-    fp = pcbnew.FootprintLoad(str(FP_DIR / f"{spec['lib']}.pretty"), spec["fp"])
+def footprint(lib, name):
+    fp = pcbnew.FootprintLoad(str(FP_DIR / f"{lib}.pretty"), name)
     if fp is None:
-        sys.exit(f"footprint not found: {spec['lib']}:{spec['fp']}")
+        sys.exit(f"footprint not found: {lib}:{name}")
+    fp.SetFPID(pcbnew.LIB_ID(lib, name))    # "lib:name", as the schematic symbol gives it
+    return fp
+
+
+def load(ref, spec):
+    fp = footprint(spec["lib"], spec["fp"])
     fp.SetReference(ref)
     fp.SetValue(spec["value"])
     fp.SetField("LCSC", spec["lcsc"])
     fp.GetFieldByName("LCSC").SetVisible(False)   # for the BOM only, not printed on the board
     fp.Reference().SetVisible(False)     # the board's own labels say what each part is
+    link(fp, ref)
     return fp
+
+
+def link(fp, ref):
+    """Tie the footprint to its schematic symbol (KiCad's schematic parity check)."""
+    fp.SetPath(pcbnew.KIID_PATH("/" + symbol_uuid(ref)))
+    fp.SetSheetfile(SCHEMATIC_FILE)
+    fp.SetSheetname("/")
 
 
 def place_header(board, fp):
@@ -278,32 +337,43 @@ def build() -> pcbnew.BOARD:
     add_outline(board)
 
     nets = {}
-    for name in sorted({*PI_NETS.values(), *J2_NETS, *J3_NETS}):
-        n = pcbnew.NETINFO_ITEM(board, name)
-        board.Add(n)
-        nets[name] = n
 
+    def net(name):
+        if name not in nets:
+            nets[name] = pcbnew.NETINFO_ITEM(board, name)
+            board.Add(nets[name])
+        return nets[name]
+
+    for name in sorted({*PI_NETS.values(), *J2_NETS, *J3_NETS}):
+        net(name)
+
+    sch = schematic_pins()
     for ref, spec in PARTS.items():
         fp = load(ref, spec)
         if ref == "J1":
             place_header(board, fp)
-            for p in fp.Pads():
-                name = PI_NETS.get(int(p.GetNumber()))
-                if name:
-                    p.SetNet(nets[name])
-            continue
-        fp.SetPosition(mm(*spec["pos"]))
-        board.Add(fp)
-        if ref == "J2":
-            for p in fp.Pads():
-                p.SetNet(nets[J2_NETS[int(p.GetNumber()) - 1]])
-        elif ref == "J3":
-            for p in fp.Pads():
-                p.SetNet(nets[J3_NETS[int(p.GetNumber()) - 1]])
+        else:
+            fp.SetPosition(mm(*spec["pos"]))
+            board.Add(fp)
+        ours = {"J1": lambda n: PI_NETS.get(n), "J2": lambda n: J2_NETS[n - 1], "J3": lambda n: J3_NETS[n - 1]}[ref]
+        for p in fp.Pads():
+            name = ours(int(p.GetNumber()))
+            sch_net, function, pintype = sch[(ref, p.GetNumber())]
+            if name is None:                     # unused: the schematic's no-connect net
+                if not sch_net.startswith("unconnected-("):
+                    sys.exit(f"{ref} pin {p.GetNumber()}: unused here, but on {sch_net} in the schematic")
+                name = sch_net
+            elif name != sch_net:
+                sys.exit(f"{ref} pin {p.GetNumber()}: {name} here, {sch_net} in the schematic")
+            p.SetNet(net(name))
+            p.SetPinFunction(function)
+            p.SetPinType(pintype)
 
     for i, (x, y) in enumerate(HOLES, 1):
-        h = pcbnew.FootprintLoad(str(FP_DIR / "MountingHole.pretty"), "MountingHole_2.7mm_M2.5")
+        h = footprint("MountingHole", "MountingHole_2.7mm_M2.5")
         h.SetReference(f"H{i}")
+        h.SetValue("MountingHole M2.5")
+        link(h, f"H{i}")
         h.SetPosition(mm(x, y))
         h.Reference().SetVisible(False)
         board.Add(h)
@@ -344,7 +414,7 @@ def build() -> pcbnew.BOARD:
         text(board, lab, j2(i)[0], 29.1, 0.8, width=0.55)     # 4 letters in a 2.5 mm pitch
     for i, lab in enumerate(J3_LABELS, 1):
         text(board, lab, j3(i)[0], 29.1, 0.8)
-    text(board, "1", hdr(1)[0], 7.0, 0.8)
+    text(board, "1", hdr(1)[0] - 2.0, 6.4, 0.8)        # off the pin-1 3V3 track
     text(board, "BUTTONS  PRV=GPIO6  PLY=13  REC=16  NXT=26", 32.5, 17.6, 0.8, pcbnew.B_SilkS)
     text(board, "MIC  BCLK=GPIO18  DOUT=20  LRCL=19  SEL=GND", 32.5, 19.2, 0.8, pcbnew.B_SilkS)
     text(board, "JLCJLCJLCJLC", 32.5, 14.0, 0.8, pcbnew.B_SilkS)   # where JLCPCB prints its order number

@@ -3,11 +3,14 @@
 
     python3 build.py        (system python3 with KiCad 9: pcbnew + kicad-cli)
 
-1. generate.py writes amonavision-phat.kicad_pcb (GND pours filled).
-2. KiCad DRC: stops on any error, warning or unconnected net (report in
-   fab/drc-report.txt).
-3. fab/: gerbers + drill (zip for JLCPCB), BOM and CPL in JLCPCB's format,
-   and top/bottom pictures.
+1. schematic.py writes amonavision-phat.kicad_sch; KiCad ERC must find nothing
+   (fab/erc-report.txt).
+2. generate.py writes amonavision-phat.kicad_pcb (GND pours filled), taking pin
+   names and no-connect nets from the schematic's netlist.
+3. KiCad DRC with the schematic parity check: stops on any error, warning,
+   unconnected net or board/schematic difference (fab/drc-report.txt).
+4. fab/: gerbers + drill (zip for JLCPCB), BOM and CPL in JLCPCB's format,
+   the schematic as PDF and PNG, and top/bottom pictures of the board.
 """
 
 from __future__ import annotations
@@ -23,9 +26,11 @@ from pathlib import Path
 import pcbnew
 
 import generate
+import schematic
 
 HERE = Path(__file__).resolve().parent
 PCB = generate.OUT
+SCH = schematic.OUT
 FAB = HERE / "fab"
 LAYERS = "F.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts"
 
@@ -43,6 +48,17 @@ def ensure_font():
     print("installed fonts/PlusJakartaSans-Bold.ttf for KiCad")
 
 
+def ensure_lib_tables():
+    """ERC and DRC compare the parts with KiCad's libraries, through the user's global
+    library tables; a fresh install has none until the GUI is opened once."""
+    cfg = Path.home() / ".config/kicad/9.0"
+    cfg.mkdir(parents=True, exist_ok=True)
+    for table in ("sym-lib-table", "fp-lib-table"):
+        if not (cfg / table).exists():
+            shutil.copy2(Path("/usr/share/kicad/template") / table, cfg / table)
+            print(f"installed KiCad's default {table}")
+
+
 def run(*cmd):
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode != 0:
@@ -50,18 +66,35 @@ def run(*cmd):
     return p
 
 
+def erc():
+    report = FAB / "erc.json"
+    run("kicad-cli", "sch", "erc", "--format", "json", "--severity-all", "-o", str(report), str(SCH))
+    d = json.loads(report.read_text())
+    run("kicad-cli", "sch", "erc", "--severity-all", "-o", str(FAB / "erc-report.txt"), str(SCH))
+    report.unlink()
+    found = [v for sheet in d["sheets"] for v in sheet["violations"]]
+    print(f"ERC: {len(found)} violations")
+    if found:
+        for v in found:
+            print("  -", v["severity"], v["type"], v["description"], [i["description"] for i in v["items"]])
+        sys.exit("ERC failed")
+
+
 def drc() -> dict:
     report = FAB / "drc.json"
-    run("kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "-o", str(report), str(PCB))
+    args = ("--schematic-parity", "--severity-all")
+    run("kicad-cli", "pcb", "drc", "--format", "json", *args, "-o", str(report), str(PCB))
     d = json.loads(report.read_text())
-    run("kicad-cli", "pcb", "drc", "--severity-all", "-o", str(FAB / "drc-report.txt"), str(PCB))
+    run("kicad-cli", "pcb", "drc", *args, "-o", str(FAB / "drc-report.txt"), str(PCB))
     report.unlink()
     errors = [v for v in d["violations"] if v["severity"] == "error"]
     warnings = [v for v in d["violations"] if v["severity"] != "error"]
     unconnected = d["unconnected_items"]
-    print(f"DRC: {len(errors)} errors, {len(warnings)} warnings, {len(unconnected)} unconnected")
-    if errors or warnings or unconnected:
-        for v in errors + warnings + unconnected:
+    parity = d["schematic_parity"]
+    print(f"DRC: {len(errors)} errors, {len(warnings)} warnings, {len(unconnected)} unconnected, "
+          f"{len(parity)} differences from the schematic")
+    if errors or warnings or unconnected or parity:
+        for v in errors + warnings + unconnected + parity:
             print("  -", v["severity"], v["type"], [i["description"] for i in v.get("items", [])])
         sys.exit("DRC failed")
     return d
@@ -110,6 +143,16 @@ def bom_and_cpl():
                         "Bottom" if fp.IsFlipped() else "Top", f"{fp.GetOrientationDegrees() % 360:.1f}"])
 
 
+def schematic_files():
+    run("kicad-cli", "sch", "export", "pdf", "-o", str(FAB / "schematic.pdf"), str(SCH))
+    tmp = FAB / "schematic-svg"
+    run("kicad-cli", "sch", "export", "svg", "-o", str(tmp), str(SCH))
+    if shutil.which("rsvg-convert"):
+        run("rsvg-convert", "-w", "2000", "-b", "white", "-o", str(FAB / "schematic.png"),
+            str(tmp / f"{SCH.stem}.svg"))
+    shutil.rmtree(tmp)
+
+
 def pictures():
     for side in ("top", "bottom"):
         svg = FAB / f"{side}.svg"
@@ -129,11 +172,15 @@ if __name__ == "__main__":
     shutil.rmtree(FAB, ignore_errors=True)
     FAB.mkdir()
     ensure_font()
+    ensure_lib_tables()
+    SCH.write_text(schematic.build())
+    erc()
     generate.build().Save(str(PCB))
     generate.fill_zones(PCB)
     drc()
     files = gerbers()
     bom_and_cpl()
+    schematic_files()
     pictures()
     print("fab/:", ", ".join(sorted(p.name for p in FAB.iterdir())))
     print("gerbers:", ", ".join(files))

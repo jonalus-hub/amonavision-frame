@@ -1,8 +1,10 @@
 """hardware/phat-mic-buttons: the committed board, checked without KiCad.
 
-Reads amonavision-phat.kicad_pcb as text and compares its connections with the
-Raspberry Pi's own 40-pin pinout (an independent table here, not the generator's),
-and the JLCPCB files with the board.
+Reads amonavision-phat.kicad_pcb and amonavision-phat.kicad_sch as text and
+compares the board's connections with the Raspberry Pi's own 40-pin pinout (an
+independent table here, not the generator's), the schematic with the board, and
+the JLCPCB files with the board. (build.py also runs KiCad's own ERC and the DRC
+schematic parity check; these tests need no KiCad.)
 """
 
 import csv
@@ -15,6 +17,7 @@ from conftest import PROJECT_ROOT
 
 HW = PROJECT_ROOT / "hardware" / "phat-mic-buttons"
 PCB = HW / "amonavision-phat.kicad_pcb"
+SCH = HW / "amonavision-phat.kicad_sch"
 
 # Raspberry Pi 40-pin header (physical pin -> function), from the official pinout
 PI = {1: "3V3", 2: "5V", 3: "GPIO2", 4: "5V", 5: "GPIO3", 6: "GND", 7: "GPIO4", 8: "GPIO14", 9: "GND",
@@ -34,12 +37,34 @@ def footprints():
     out = {}
     for b in blocks:
         ref = re.search(r'\(property "Reference" "([^"]+)"', b).group(1)
-        pads = {}
+        pads, functions = {}, {}
         for m in re.finditer(r'\(pad "([^"]*)" .*?\n\t\t\)', b, re.S):
             net = re.search(r'\(net \d+ "([^"]*)"\)', m.group(0))
             pads[m.group(1)] = net.group(1) if net else None
+            fn = re.search(r'\(pinfunction "([^"]*)"\)', m.group(0))
+            functions[m.group(1)] = fn.group(1) if fn else None
         lcsc = re.search(r'\(property "LCSC" "([^"]+)"', b)
-        out[ref] = {"pads": pads, "lcsc": lcsc.group(1) if lcsc else None, "back": '(layer "B.Cu")' in b[:200]}
+        out[ref] = {"pads": pads, "functions": functions, "lcsc": lcsc.group(1) if lcsc else None,
+                    "back": '(layer "B.Cu")' in b[:200], "fpid": re.match(r'"([^"]+)"', b).group(1),
+                    "value": re.search(r'\(property "Value" "([^"]*)"', b).group(1),
+                    "path": re.search(r'\n\t\t\(path "([^"]+)"\)', b).group(1)}
+    return out
+
+
+def unused(net):
+    """Pads the schematic marks no-connect sit on KiCad's "unconnected-(...)" nets."""
+    return net is None or net.startswith("unconnected-(")
+
+
+def symbols():
+    """Placed schematic symbols (not the library copies): reference -> fields and uuid."""
+    text = SCH.read_text()
+    out = {}
+    for b in re.split(r"\n\t\(symbol \(lib_id ", text)[1:]:
+        b = b.split("\n\t)\n", 1)[0]
+        fields = dict(re.findall(r'\(property "([^"]+)" "([^"]*)"', b))
+        out[fields["Reference"]] = {**fields, "lib_id": re.match(r'"([^"]+)"', b).group(1),
+                                    "uuid": re.search(r'\n\t\t\(uuid "([^"]+)"\)', b).group(1)}
     return out
 
 
@@ -61,10 +86,33 @@ def test_power_and_ground(fps):
     j1 = fps["J1"]["pads"]
     assert {PI[int(p)] for p, n in j1.items() if n == "GND"} == {"GND"}
     assert len([p for p, n in j1.items() if n == "GND"]) == 8, "all eight ground pins"
-    assert [PI[int(p)] for p, n in j1.items() if n == "+3V3"] == ["3V3"]
-    assert j1["2"] is None and j1["4"] is None, "5 V is never used"
-    used = {int(p) for p, n in j1.items() if n}
+    assert {int(p) for p, n in j1.items() if n == "+3V3"} == {1, 17}, "both 3V3 pins, tied as on the Pi"
+    # 5V: pins 2 and 4 are tied to each other (as on the Pi, and as KiCad's Pi symbol
+    # stacks them), and to nothing else on the board
+    assert {int(p) for p, n in j1.items() if n == "+5V"} == {2, 4}
+    assert all(n != "+5V" for ref, f in fps.items() if ref != "J1" for n in f["pads"].values())
+    used = {int(p) for p, n in j1.items() if not unused(n)}
     assert not used & {27, 28}, "the HAT EEPROM pins stay free"
+    assert used == {1, 2, 4, 17, 6, 9, 14, 20, 25, 30, 34, 39, 12, 35, 38, 31, 33, 36, 37}
+
+
+def test_5v_is_one_short_track_between_pins_2_and_4():
+    text = PCB.read_text()
+    code = re.search(r'\n\t\(net (\d+) "\+5V"\)', text).group(1)
+    tracks = [t for t in re.findall(r"\n\t\((?:segment|via|arc)\b.*?\n\t\)", text, re.S)
+              if re.search(rf"\(net {code}\)", t)]
+    assert len(tracks) == 1 and "(segment" in tracks[0]
+    ends = sorted((round(float(x), 2), round(float(y), 2))
+                  for x, y in re.findall(r"\((?:start|end) ([\d.]+) ([\d.]+)\)", tracks[0]))
+    assert ends == [(8.37, 2.23), (10.91, 2.23)]   # J1 pads 2 and 4
+    assert not re.search(rf'\(zone\s+\(net {code}\)', text)
+
+
+def test_pin_names_on_the_board_agree_with_the_pi_pinout(fps):
+    # The pads carry KiCad's Raspberry Pi symbol pin names (from the schematic):
+    # every one must name the same function as the independent table above.
+    for pin, fn in fps["J1"]["functions"].items():
+        assert PI[int(pin)] in fn.replace("~{", "").replace("}", "").split("/"), (pin, fn)
 
 
 def test_mic_connector_matches_the_adafruit_breakout_header(fps):
@@ -94,9 +142,33 @@ def test_jlcpcb_files_match_the_board(fps):
         assert any(layer in n for n in names), layer
 
 
-def test_drc_report_is_clean():
+def test_drc_and_erc_reports_are_clean():
     report = (HW / "fab" / "drc-report.txt").read_text()
     assert "Found 0 DRC violations" in report and "Found 0 unconnected pads" in report
+    assert "Found 0 Footprint errors" in report        # includes the schematic parity check
+    erc = (HW / "fab" / "erc-report.txt").read_text()
+    assert "ERC messages: 0  Errors 0  Warnings 0" in erc
+
+
+def test_schematic_has_every_part_of_the_board_linked(fps):
+    syms = symbols()
+    parts = {r: s for r, s in syms.items() if not r.startswith("#")}
+    assert set(parts) == set(fps) == {"J1", "J2", "J3", "H1", "H2", "H3", "H4"}
+    for ref, fp in fps.items():
+        sym = parts[ref]
+        assert fp["path"] == "/" + sym["uuid"], f"{ref}: board footprint not linked to its symbol"
+        assert sym["Footprint"] == fp["fpid"] and sym["Value"] == fp["value"], ref
+        assert sym.get("LCSC") == fp["lcsc"], ref
+    assert parts["J1"]["lib_id"] == "Connector:Raspberry_Pi_2_3"
+    assert {s["Value"] for r, s in syms.items() if r.startswith("#PWR")} == {"+3V3", "+5V", "GND"}
+
+
+def test_schematic_labels_are_the_boards_signal_nets(fps):
+    labels = re.findall(r'\(global_label "([^"]+)"', SCH.read_text())
+    signals = {n for f in fps.values() for n in f["pads"].values()
+               if not unused(n) and n not in ("GND", "+3V3", "+5V")}
+    assert set(labels) == signals == set(WANT)
+    assert all(labels.count(n) == 2 for n in signals), "each signal: one label at J1, one at J2/J3"
 
 
 def test_website_logo_is_on_the_top_silkscreen():
