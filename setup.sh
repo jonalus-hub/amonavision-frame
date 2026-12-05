@@ -956,7 +956,7 @@ fi
 
 step "Installing the Wi-Fi set-up hotspot (amonavision-netsetup)..."
 # No network for 3 min, or previous + next held 10 s: the frame opens its own
-# Wi-Fi "AmonaVision-xxxx" (password on its screen) with a set-up page on
+# Wi-Fi "AmonaVision-xxxx-yyyy" (password on its screen) with a set-up page on
 # http://10.42.0.1/ for the Wi-Fi, the bot, Tailscale and the dashboard password.
 mkdir -p /etc/NetworkManager/dnsmasq-shared.d
 install -m 0644 "$SCRIPT_DIR/config/networkmanager/amonavision-captive.conf" \

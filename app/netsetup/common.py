@@ -52,10 +52,23 @@ def new_hotspot_password(length: int = 10) -> str:
     return "".join(secrets.choice(_PW_ALPHABET) for _ in range(length))
 
 
-def hotspot_ssid(mac: str | None) -> str:
-    """AmonaVision-1a2b, from the last two bytes of the Wi-Fi MAC (stable per frame)."""
+def new_session_tag(length: int = 4) -> str:
+    return "".join(secrets.choice(_PW_ALPHABET) for _ in range(length))
+
+
+def hotspot_ssid(mac: str | None, tag: str | None = None) -> str:
+    """AmonaVision-1a2b-k7p2: the last two bytes of the Wi-Fi MAC (which frame), then a
+    tag that is new for every set-up session (new_session_tag).
+
+    Why the tag: a phone that joined an earlier session keeps that network saved, with
+    that session's password, and Android marks it "no internet". Under the same name,
+    the next session's network (new password) is then never joined: on AmonaVision3
+    the second opening got no connection attempt at all, not even a wrong-password one
+    (2026-12-05). A new name is a new network to the phone, like the first time.
+    """
     tail = re.sub(r"[^0-9a-f]", "", (mac or "").lower())[-4:]
-    return f"AmonaVision-{tail or 'setup'}"
+    base = f"AmonaVision-{tail or 'setup'}"
+    return f"{base}-{tag}" if tag else base
 
 
 def wifi_qr_payload(ssid: str, password: str) -> str:

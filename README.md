@@ -307,7 +307,7 @@ ssh av@100.x.y.z "tail -f /home/av/AmonaVision/app/logs/startup.log"
 
 A frame with no network (new home, new router, changed password) sets itself up
 from a phone. After **3 min without any network**, or when **previous + next are
-held together for 10 s**, it opens its own Wi-Fi `AmonaVision-xxxx`. The name,
+held together for 10 s**, it opens its own Wi-Fi `AmonaVision-xxxx-yyyy`. The name,
 a fresh password and a QR code to join it are shown on the frame's screen. The
 phone then gets a set-up page (`http://10.42.0.1/`) for the Wi-Fi network, the
 Wi-Fi country, the Telegram bot, Tailscale and the dashboard password. When the

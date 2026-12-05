@@ -80,6 +80,10 @@ SETUP_COMBO_SECONDS = 10.0
 # ...and the two presses must start within this many seconds of each other, so a
 # button whose release got lost (a flaky board) can't pair with a later press.
 SETUP_COMBO_PAIR_SECONDS = 3.0
+# When set-up ends, "Connected to <network>" stays on screen this long; the
+# daemon's note of it is only used while it is this fresh (not a stale one at start-up)
+SETUP_CONNECTED_SECONDS = 8.0
+SETUP_BACK_MAX_AGE = 120
 
 # Environment variables
 load_dotenv(PROJECT_ROOT / ".env")
@@ -940,14 +944,31 @@ class ViewerApp:
     # ------------------------------------------------------------------
     def _poll_setup_state(self):
         """Pick up the set-up daemon's state; redraw when what the screen shows changes."""
-        st = netsetup.read_state()
-        st = st if netsetup.setup_active(st) else None
+        raw = netsetup.read_state()
+        st = raw if netsetup.setup_active(raw) else None
         key = None if st is None else (st.get("mode"), st.get("reason"), st.get("ssid"), st.get("password"))
         if key != self._setup_key:
             if key is not None or self._setup_key is not None:
                 logger.info("Wi-Fi set-up: %s", "off" if st is None else f"{st.get('mode')} ({st.get('reason')})")
+            if st is None and self._setup_key is not None:
+                self._announce_setup_end(raw)
             self._setup_key, self._setup_state = key, st
             self._needs_redraw = True
+
+    def _announce_setup_end(self, state):
+        """Set-up just ended: say on screen which network the frame is on now."""
+        back = state.get("back") if isinstance(state, dict) else None
+        if not isinstance(back, dict) or not isinstance(back.get("at"), (int, float)):
+            return
+        if abs(time.time() - back["at"]) > SETUP_BACK_MAX_AGE:   # not this set-up's end
+            return
+        ssid = back.get("ssid") if isinstance(back.get("ssid"), str) else ""
+        if back.get("online"):
+            text = f"Connected to {ssid}" if ssid else "Connected"
+        else:
+            text = "Not connected to any Wi-Fi"
+        logger.info("Wi-Fi set-up: %s", text)
+        self._setup_feedback = (text, time.time() + SETUP_CONNECTED_SECONDS)
 
     def _setup_full_screen(self) -> bool:
         st = self._setup_state

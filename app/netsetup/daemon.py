@@ -5,7 +5,7 @@ network, it opens its own Wi-Fi hotspot with a set-up page. Here:
 
 - normal: if no uplink (Wi-Fi, Ethernet, modem) for OFFLINE_GRACE (3 min), or
   on an "enter_setup" request (both arrow buttons held 10 s), open the hotspot
-  "AmonaVision-xxxx" with a fresh random password and start the set-up portal.
+  "AmonaVision-xxxx-yyyy" (yyyy new each time) with a fresh random password and start the set-up portal.
   The viewer shows the name, password and a QR code on screen.
 - hotspot (reason "offline"): every RETRY_EVERY (5 min), when nobody is
   connected to the hotspot, drop it and try the saved networks — the router may
@@ -67,6 +67,11 @@ class Daemon:
         self.mode = "normal"
         self.reason: str | None = None
         self.ssid: str | None = None
+        self.channel: int | None = None
+        # Where the frame ended up the last time it left set-up (shown on its screen:
+        # "Connected to <network>"), and the mode last written, to notice that moment
+        self.back: dict | None = None
+        self._written_mode: str | None = None
         self.password: str | None = None
         self.scan: list = []
         self.offline_since: float | None = None
@@ -102,6 +107,12 @@ class Daemon:
 
     def write_state(self) -> None:
         in_setup = self.mode != "normal"
+        if not in_setup and self._written_mode not in (None, "normal"):
+            online = self.net.online()
+            self.back = {"online": online, "ssid": self.net.current_ssid() if online else None,
+                         "at": int(self.wall())}
+            log.info("left set-up: %s", f"on {self.back['ssid'] or 'a network'}" if online else "no network")
+        self._written_mode = self.mode
         state = {
             "mode": self.mode, "reason": self.reason,
             "ssid": self.ssid if in_setup else None,
@@ -109,6 +120,7 @@ class Daemon:
             "ip": HOTSPOT_IP, "url": HOTSPOT_URL,
             "scan": self.scan, "saved": [n["ssid"] for n in self.net.saved_wifi()] if in_setup else [],
             "last_result": self.last_result,
+            "back": self.back,
             "tailscale": {**self.tailscale, "pending": self.pending_path.exists(),
                           "error": self.tailscale_error},
             "updated": int(self.wall()),
@@ -168,21 +180,26 @@ class Daemon:
     def enter_hotspot(self, reason: str) -> None:
         self.reason = reason
         self.scan = self.net.scan()[:MAX_SCAN]   # before the hotspot takes the radio
-        self.ssid = common.hotspot_ssid(self.net.wifi_mac())
+        self.channel = self.net.quiet_channel()
+        # A new name each session: a phone that joined an earlier one won't get stuck
+        # on that session's password (common.hotspot_ssid). Within the session (retries,
+        # restarts) name and password stay the same.
+        self.ssid = common.hotspot_ssid(self.net.wifi_mac(), common.new_session_tag())
         self.password = common.new_hotspot_password()
         self.last_retry = self.clock()
         if not self.start_hotspot():
             self.give_up_hotspot()
 
     def start_hotspot(self) -> bool:
-        ok, err = self.net.start_hotspot(self.ssid, self.password)
+        ok, err = self.net.start_hotspot(self.ssid, self.password, channel=self.channel)
         if not ok:
             log.error("could not start the hotspot: %s", err)
             return False
         self.mode = "hotspot"
         self.hotspot_since = self.last_client = self.clock()
         self.systemctl("start", PORTAL_UNIT)
-        log.info("hotspot %s up (%s), portal at %s", self.ssid, self.reason, HOTSPOT_URL)
+        log.info("hotspot %s up (%s) on channel %s, portal at %s", self.ssid, self.reason,
+                 self.channel or "auto", HOTSPOT_URL)
         return True
 
     def give_up_hotspot(self) -> None:

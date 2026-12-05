@@ -28,14 +28,19 @@ down is no reason to open the hotspot.
 ## Using it
 
 1. Scan the QR code on the frame with the phone's camera: it offers to join
-   `AmonaVision-xxxx` (the last 4 hex digits of the frame's Wi-Fi MAC). Or join it
-   by hand with the password shown on the screen. A new random password is made
-   each time the hotspot opens.
+   `AmonaVision-xxxx-yyyy` (xxxx: the last 4 hex digits of the frame's Wi-Fi MAC;
+   yyyy: new each time the set-up opens). Or join it by hand with the password shown
+   on the screen. A new random password is made each time the set-up opens, and the
+   new name with it: a phone that joined an earlier time keeps that network saved
+   with the old password, and under the same name it wouldn't join the new one.
+   The hotspot uses channel 1, 6 or 11 (the quietest), which every phone sees.
 2. The phone shows its "sign in to network" prompt and opens the set-up page. If it
    doesn't, open `http://10.42.0.1/`.
 3. Choose the Wi-Fi network, type its password, **Save and connect**. The hotspot
    goes away while the frame tries:
-   - it joins → back to the slideshow, done;
+   - it joins → back to the slideshow, with "Connected to <network>" on the
+     screen for a few seconds (also when set-up is left another way: the
+     network it is on, or "Not connected to any Wi-Fi");
    - wrong password / out of range → that network is forgotten again, and the
      hotspot comes back within a minute with the **same** password. Join it
      again; the page shows the error.

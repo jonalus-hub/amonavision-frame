@@ -103,6 +103,43 @@ def test_normal_state_is_ignored_and_changes_trigger_a_redraw(app):
     assert app._needs_redraw and app._setup_state["ssid"] == "AmonaVision-d73d"
 
 
+def test_end_of_set_up_says_which_network_the_frame_is_on(app, viewer_mod):
+    import time
+    set_state({**STATE, "mode": "connecting"})
+    app._poll_setup_state()
+    set_state({"mode": "normal", "back": {"online": True, "ssid": "Pixel_6581", "at": int(time.time())}})
+    app._poll_setup_state()
+    text, until = app._setup_feedback
+    assert text == "Connected to Pixel_6581"
+    assert until - time.time() == pytest.approx(viewer_mod.SETUP_CONNECTED_SECONDS, abs=1)
+    app.draw()
+    assert app.screen.get_at((W // 2, H // 2))[:3] != PHOTO, "the message is on screen"
+
+
+def test_end_of_set_up_without_network_and_stale_notes(app):
+    import time
+    set_state(STATE)
+    app._poll_setup_state()
+    set_state({"mode": "normal", "back": {"online": False, "ssid": None, "at": int(time.time())}})
+    app._poll_setup_state()
+    assert app._setup_feedback[0] == "Not connected to any Wi-Fi"
+    app._setup_feedback = None
+    # the viewer starts while the daemon's note is from an older set-up: nothing to say
+    set_state({"mode": "normal", "back": {"online": True, "ssid": "Casa", "at": int(time.time()) - 3600}})
+    app._poll_setup_state()
+    assert app._setup_feedback is None
+    set_state(STATE)
+    app._poll_setup_state()
+    set_state({"mode": "normal", "back": {"online": True, "ssid": "Casa", "at": int(time.time()) - 3600}})
+    app._poll_setup_state()
+    assert app._setup_feedback is None
+    set_state(STATE)
+    app._poll_setup_state()
+    set_state({"mode": "unknown"})                     # daemon stopped: no note at all
+    app._poll_setup_state()
+    assert app._setup_feedback is None
+
+
 def test_buttons_are_swallowed_only_by_the_full_screen_card(app):
     assert app._setup_key_down(pygame.K_SPACE) is False
     set_state({**STATE, "reason": "offline"})
