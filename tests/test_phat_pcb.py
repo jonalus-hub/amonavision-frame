@@ -27,8 +27,9 @@ PI = {1: "3V3", 2: "5V", 3: "GPIO2", 4: "5V", 5: "GPIO3", 6: "GND", 7: "GPIO4", 
       33: "GPIO13", 34: "GND", 35: "GPIO19", 36: "GPIO16", 37: "GPIO26", 38: "GPIO20", 39: "GND", 40: "GPIO21"}
 
 # What the frame expects (viewer config.txt [GPIO] + the I2S overlay adau7002-simple)
+# Buttons: AmonaVision3's wiring since 2026-12-05, pins 22-28 in a row (GND on pin 20)
 WANT = {"I2S_BCLK": "GPIO18", "I2S_WS": "GPIO19", "I2S_DIN": "GPIO20",
-        "BTN_PREV": "GPIO6", "BTN_PLAY": "GPIO13", "BTN_REC": "GPIO16", "BTN_NEXT": "GPIO26"}
+        "BTN_PREV": "GPIO25", "BTN_PLAY": "GPIO7", "BTN_REC": "GPIO8", "BTN_NEXT": "GPIO1"}
 
 
 def footprints():
@@ -92,8 +93,9 @@ def test_power_and_ground(fps):
     assert {int(p) for p, n in j1.items() if n == "+5V"} == {2, 4}
     assert all(n != "+5V" for ref, f in fps.items() if ref != "J1" for n in f["pads"].values())
     used = {int(p) for p, n in j1.items() if not unused(n)}
-    assert not used & {27, 28}, "the HAT EEPROM pins stay free"
-    assert used == {1, 2, 4, 17, 6, 9, 14, 20, 25, 30, 34, 39, 12, 35, 38, 31, 33, 36, 37}
+    assert 27 not in used, "ID_SD stays free"
+    assert j1["28"] == "BTN_NEXT", "ID_SC is only the NEXT button (no HAT EEPROM on this board)"
+    assert used == {1, 2, 4, 17, 6, 9, 14, 20, 25, 30, 34, 39, 12, 35, 38, 22, 24, 26, 28}
 
 
 def test_5v_is_one_short_track_between_pins_2_and_4():
@@ -120,8 +122,11 @@ def test_mic_connector_matches_the_adafruit_breakout_header(fps):
     assert fps["J2"]["pads"] == {"1": "+3V3", "2": "GND", "3": "I2S_BCLK", "4": "I2S_DIN", "5": "I2S_WS", "6": "GND"}
 
 
-def test_buttons_connector_keeps_the_frames_cable_order(fps):
-    assert fps["J3"]["pads"] == {"1": "BTN_PREV", "2": "BTN_PLAY", "3": "BTN_REC", "4": "BTN_NEXT", "5": "GND"}
+def test_buttons_connector_follows_the_header_order(fps):
+    # pins 22, 24, 26, 28 = previous, record, play, next: J3 keeps that order (no crossings)
+    assert fps["J3"]["pads"] == {"1": "BTN_PREV", "2": "BTN_REC", "3": "BTN_PLAY", "4": "BTN_NEXT", "5": "GND"}
+    j1 = fps["J1"]["pads"]
+    assert [j1[str(p)] for p in (22, 24, 26, 28)] == ["BTN_PREV", "BTN_REC", "BTN_PLAY", "BTN_NEXT"]
 
 
 def test_socket_side_and_no_extra_parts(fps):

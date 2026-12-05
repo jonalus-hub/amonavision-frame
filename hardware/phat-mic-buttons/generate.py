@@ -10,8 +10,9 @@ gives the frame two latching JST XH connectors:
      1 3V   2 GND   3 BCLK (GPIO18)   4 DOUT (GPIO20)   5 LRCL = WS (GPIO19)
      6 SEL, tied to GND -> the mic is the left channel (as on AV3; the breakout
        also pulls SEL down itself)
-  J3 BUTTONS, JST XH 5 pins, same order as the frame's button cable:
-     1 previous (GPIO6)   2 play (GPIO13)   3 record (GPIO16)   4 next (GPIO26)   5 GND
+  J3 BUTTONS, JST XH 5 pins, the buttons on AmonaVision3's pins 22-28 (a row on the
+  header's outer side, GND on pin 20), in the header's order:
+     1 previous (GPIO25)   2 record (GPIO8)   3 play (GPIO7)   4 next (GPIO1)   5 GND
 
 and four M2.5 holes at the Pi's own positions. No decoupling here: the Adafruit
 breakout has 0.1 uF + 1 uF next to the mic. Buttons switch to GND; the Pi's
@@ -38,8 +39,8 @@ from pcbnew import FromMM, VECTOR2I
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "amonavision-phat.kicad_pcb"
 FP_DIR = Path("/usr/share/kicad/footprints")
-VERSION = "v1.2"
-VERSION_DATE = "2026-12-04"     # the schematic's title block; bump with VERSION
+VERSION = "v1.3"
+VERSION_DATE = "2026-12-05"     # the schematic's title block; bump with VERSION
 
 # Board <-> schematic link (schematic.py writes the schematic from this same data):
 # each footprint's path is "/" + the UUID of its symbol on the schematic's root sheet.
@@ -92,16 +93,16 @@ def hdr(pin: int) -> tuple[float, float]:
 PI_NETS = {
     1: "+3V3", 17: "+3V3", 12: "I2S_BCLK", 35: "I2S_WS", 38: "I2S_DIN",   # 1+17 tied, as on the Pi
     2: "+5V", 4: "+5V",               # 5V unused: 2+4 only tied to each other, as on the Pi
-    31: "BTN_PREV", 33: "BTN_PLAY", 36: "BTN_REC", 37: "BTN_NEXT",
+    22: "BTN_PREV", 24: "BTN_REC", 26: "BTN_PLAY", 28: "BTN_NEXT",   # AV3's wiring (pins 20-28)
     **{p: "GND" for p in (6, 9, 14, 20, 25, 30, 34, 39)},
 }
 
 # --- connectors ---------------------------------------------------------------------
 CONN_Y = 24.5
 J2_X, J2_NETS = 22.5, ["+3V3", "GND", "I2S_BCLK", "I2S_DIN", "I2S_WS", "GND"]   # Adafruit order
-J3_X, J3_NETS = 42.5, ["BTN_PREV", "BTN_PLAY", "BTN_REC", "BTN_NEXT", "GND"]
+J3_X, J3_NETS = 42.5, ["BTN_PREV", "BTN_REC", "BTN_PLAY", "BTN_NEXT", "GND"]   # header order
 J2_LABELS = ["3V", "GND", "BCLK", "DOUT", "LRCL", "SEL"]   # the breakout's own pin names
-J3_LABELS = ["PRV", "PLY", "REC", "NXT", "GND"]   # 0.8 mm text in a 2.5 mm pitch
+J3_LABELS = ["PRV", "REC", "PLY", "NXT", "GND"]   # 0.8 mm text in a 2.5 mm pitch
 XH = 2.5
 
 
@@ -133,22 +134,32 @@ def l45(start, turn_y, end):
     return [start, (sx, turn_y), (ex, round(turn_y + abs(sx - ex), 3)), end]
 
 
-# Top: buttons + 3V3. Bottom: the I2S lines, which cross under the buttons.
-# REC (pin 36) and the I2S lines from even pins leave between two odd-row pads.
+# Top: buttons + 3V3. Bottom: the I2S lines.
+# Tracks from even (outer-row) pins leave between two odd-row pads.
 # DOUT (pin 38) runs left at y=9 to J2 pin 4; LRCL (pin 35) must end to its right
-# (J2 pin 5), so it starts on top, between the PLAY and REC tracks, and drops to
-# the bottom below DOUT (via at y=12.5) — the two never cross.
+# (J2 pin 5), so it starts on top and drops to the bottom below DOUT (via at
+# y=12.5) — the two never cross.
+# The buttons (pins 22-28, outer row) run right in the strip between the header
+# and the logo (nested Ls, y 6-7.5: NEXT, the one going furthest, on top), then
+# straight down to J3 between the wordmark (x < 42) and LRCL (x = 51.55). Header
+# order = J3 order, so they never cross.
 WS_VIA = (hdr(35)[0], 12.5)
+
+
+def button(pin: int, strip_y: float, j3_pin: int) -> list:
+    out = (hdr(pin)[0] + PITCH / 2, 3.5)            # out between two odd-row pads
+    return [hdr(pin), out, (out[0], strip_y), (j3(j3_pin)[0], strip_y), j3(j3_pin)]
+
 ROUTES = [
     ("+3V3", "F", POWER, l45(hdr(17), 10.0, j2(1))),
     ("+3V3", "F", POWER, [hdr(1), (hdr(1)[0], 7.0), (hdr(17)[0], 7.0)]),   # pin 1 joins pin 17's track
     # The schematic's Pi symbol stacks pins 1+17 (3V3) and 2+4 (5V) as one pin each, because
     # the Pi joins them; the board joins them too, so it matches. 5V goes nowhere else.
     ("+5V", "F", POWER, [hdr(2), hdr(4)]),
-    ("BTN_PREV", "F", SIGNAL, l45(hdr(31), 12.0, j3(1))),
-    ("BTN_PLAY", "F", SIGNAL, l45(hdr(33), 13.0, j3(2))),
-    ("BTN_REC", "F", SIGNAL, [hdr(36)] + l45((hdr(36)[0] + 1.27, 3.5), 14.0, j3(3))),
-    ("BTN_NEXT", "F", SIGNAL, l45(hdr(37), 15.0, j3(4))),
+    ("BTN_NEXT", "F", SIGNAL, button(28, 6.0, 4)),
+    ("BTN_PLAY", "F", SIGNAL, button(26, 6.5, 3)),
+    ("BTN_REC", "F", SIGNAL, button(24, 7.0, 2)),
+    ("BTN_PREV", "F", SIGNAL, button(22, 7.5, 1)),
     ("I2S_BCLK", "B", SIGNAL, [hdr(12)] + l45((hdr(12)[0] + 1.27, 3.5), 8.0, j2(3))),
     ("I2S_DIN", "B", SIGNAL, [hdr(38), (hdr(38)[0] + 1.27, 3.5), (hdr(38)[0] + 1.27, 9.0),
                               (37.0, 9.0), (j2(4)[0], 16.0), j2(4)]),
@@ -156,7 +167,10 @@ ROUTES = [
     ("I2S_WS", "B", SIGNAL, [WS_VIA, (39.5, WS_VIA[1]), (j2(5)[0], 19.5), j2(5)]),
 ]
 SIGNAL_VIAS = [("I2S_WS", WS_VIA)]
-GND_VIAS = [(5, 14.5), (16, 22.5), (12, 26), (19.5, 8.2), (38.75, 15), (58, 12), (58, 20)]   # clear of logo/texts/3V3
+GND_VIAS = [(5, 14.5), (16, 22.5), (12, 26), (19.5, 8.2), (38.75, 15), (58, 12), (58, 20),   # clear of logo/texts/3V3
+            # The bottom plane between the header, BCLK and DOUT is enclosed; it used to reach
+            # the rest through pin 25's top side, which the buttons' strip now fences in.
+            (32.0, 7.6)]
 
 # --- logo: the website's header mark (jonalus-hub/amonavision-web, index.html) ---------
 # A zigzag "AV" stroke with round caps/joins and a dot inside the A, in a
@@ -415,7 +429,7 @@ def build() -> pcbnew.BOARD:
     for i, lab in enumerate(J3_LABELS, 1):
         text(board, lab, j3(i)[0], 29.1, 0.8)
     text(board, "1", hdr(1)[0] - 2.0, 6.4, 0.8)        # off the pin-1 3V3 track
-    text(board, "BUTTONS  PRV=GPIO6  PLY=13  REC=16  NXT=26", 32.5, 17.6, 0.8, pcbnew.B_SilkS)
+    text(board, "BUTTONS  PRV=GPIO25  REC=8  PLY=7  NXT=1", 32.5, 17.6, 0.8, pcbnew.B_SilkS)
     text(board, "MIC  BCLK=GPIO18  DOUT=20  LRCL=19  SEL=GND", 32.5, 19.2, 0.8, pcbnew.B_SilkS)
     text(board, "JLCJLCJLCJLC", 32.5, 14.0, 0.8, pcbnew.B_SilkS)   # where JLCPCB prints its order number
 

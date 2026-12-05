@@ -48,31 +48,36 @@ No capacitors on this board: the breakout already decouples the mic, with
 (ICS-43434 version). Its header order is checked there too; if you have the
 older SPH0645 version, compare its silkscreen with the table.
 
-**J3 BUTTONS (JST XH 5, B5B-XH-A)**, the same order as the frame's button cable.
+**J3 BUTTONS (JST XH 5, B5B-XH-A)**: the pins AmonaVision3's buttons use since
+2026-12-05, a row on the header's outer side (pins 20–28), in the header's order.
 Each button closes to GND; the Pi's internal pull-ups do the rest.
 
 | J3 | Button | Pi |
 |---|---|---|
-| 1 | previous ← | GPIO6 (pin 31) |
-| 2 | play | GPIO13 (pin 33) |
-| 3 | record | **GPIO16** (pin 36) |
-| 4 | next → | GPIO26 (pin 37) |
-| 5 | GND | GND |
+| 1 | previous ← | GPIO25 (pin 22) |
+| 2 | record | GPIO8 (pin 24) |
+| 3 | play | GPIO7 (pin 26) |
+| 4 | next → | GPIO1 (pin 28) |
+| 5 | GND | GND (pin 20, and the board's ground) |
 
-Unused: 5 V (only pins 2 and 4 tied to each other, see the schematic), the HAT
-EEPROM pins (27, 28), SPI, I2C and UART.
+GPIO7 and GPIO8 are SPI0's chip selects: SPI must stay off (it is by default;
+no `dtparam=spi=on`). GPIO1 is ID_SC, the clock of a HAT's ID EEPROM: this board
+has none, so the Pi's probe for one at boot just finds nothing.
+
+Unused: 5 V (only pins 2 and 4 tied to each other, see the schematic), ID_SD
+(pin 27), SPI, I2C and UART.
 
 ## Frame settings for this board
 
-`config.txt` in the app directory (`[GPIO]`, BCM numbers). Only `pin_record`
-changes from what AmonaVision3 has today: GPIO19 is the mic's WS now.
+`config.txt` in the app directory (`[GPIO]`, BCM numbers), exactly what
+AmonaVision3 has had since 2026-12-05, so the board drops in without changes:
 
 ```ini
 [GPIO]
-pin_previous = 6
-pin_play_pause = 13
-pin_record = 16
-pin_next = 26
+pin_previous = 25
+pin_play_pause = 7
+pin_record = 8
+pin_next = 1
 ```
 
 And in `/boot/firmware/config.txt` (as on AmonaVision3 since 2026-11-19), for the mic:

@@ -264,15 +264,17 @@ def build() -> str:
             "Pi: /boot/firmware/config.txt\n"
             "  dtparam=i2s=on\n  dtoverlay=adau7002-simple",
             (203.2, 63.5))
-    sh.text("J3 BUTTONS: same order as the frame's button cable.\n"
+    sh.text("J3 BUTTONS: AmonaVision3's buttons, pins 22-28 in a row (header order).\n"
             "Each button closes to GND; the Pi's internal\n"
             "pull-ups (gpiozero) do the rest.\n"
             "App config.txt [GPIO] (BCM):\n"
-            "  pin_previous=6  pin_play_pause=13\n  pin_record=16  pin_next=26",
+            "  pin_previous=25  pin_play_pause=7\n  pin_record=8  pin_next=1\n"
+            "SPI must stay off (GPIO7/8 are its CE pins).",
             (203.2, 104.14))
     sh.text("J1: KiCad's Pi symbol shows pins 1+17 (3V3) and 2+4 (5V) as one pin each, since the Pi joins them.\n"
             "The board joins them too, with short tracks. 5V goes nowhere else on this board.\n"
-            "SPI, I2C, UART and the HAT EEPROM pins (27/28) are not used.",
+            "SPI, I2C and UART are not used. Pin 28 (ID_SC) is the NEXT button: this board\n"
+            "has no HAT EEPROM, so the Pi's probe for one just finds nothing.",
             (25.4, 172.72))
 
     libs = "".join("\t\t" + extract_symbol(*src).strip().replace("\n", "\n\t") + "\n"
