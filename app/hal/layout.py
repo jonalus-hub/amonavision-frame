@@ -36,6 +36,10 @@ class Layout:
     send_status_size: int = 100
     send_status_font: int = 64
     send_status_inset: int = 2
+    # Photo / video badge, bottom-left corner (config.txt [Overlay] media_badge)
+    media_badge_size: int = 44
+    media_badge_icon: int = 26
+    media_badge_margin: int = 24
     # "No voice note" badge
     no_voice_size: int = 80
     no_voice_pad: int = 24
@@ -116,6 +120,8 @@ def overflows(layout: Layout, width: int, height: int) -> list[str]:
     check("send status", cx - s, cy - s, cx + s, cy + s)
     s = (L.no_voice_size + L.no_voice_pad) / 2
     check("no-voice badge", cx - s, cy - s, cx + s, cy + s)
+    check("photo/video badge", L.media_badge_margin, height - L.media_badge_margin - L.media_badge_size,
+          L.media_badge_margin + L.media_badge_size, height - L.media_badge_margin)
     pill_h = L.pill_font + 2 * L.pill_pad_y
     check("button pill", L.pill_screen_margin, height - L.pill_bottom_margin - pill_h / 2,
           width - L.pill_screen_margin, height - L.pill_bottom_margin + pill_h / 2)

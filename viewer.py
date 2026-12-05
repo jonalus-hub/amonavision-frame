@@ -80,11 +80,6 @@ SETUP_COMBO_SECONDS = 10.0
 # ...and the two presses must start within this many seconds of each other, so a
 # button whose release got lost (a flaky board) can't pair with a later press.
 SETUP_COMBO_PAIR_SECONDS = 3.0
-
-# Voice-reply status in the corner (config.txt [Overlay] send_status_corner):
-# its size and its distance from the screen's edges, as shares of the centred size.
-SEND_STATUS_CORNER_SCALE = 0.44
-SEND_STATUS_CORNER_MARGIN = 0.24
 # When set-up ends, "Connected to <network>" stays on screen this long; the
 # daemon's note of it is only used while it is this fresh (not a stale one at start-up)
 SETUP_CONNECTED_SECONDS = 8.0
@@ -163,7 +158,7 @@ def _parse_settings(config: configparser.ConfigParser) -> dict:
         'overlay_hide_after_seconds': config.getfloat  ('Overlay', 'hide_after_seconds', fallback=10.0),
         'overlay_pill_font_size':     config.getint    ('Overlay', 'pill_font_size',     fallback=42),
         'overlay_tutorial_mode':      config.getboolean('Overlay', 'tutorial_mode',      fallback=False),
-        'send_status_corner':         config.getboolean('Overlay', 'send_status_corner', fallback=False),
+        'media_badge':                config.getboolean('Overlay', 'media_badge',        fallback=False),
     }
 
 
@@ -562,7 +557,7 @@ class ViewerApp:
 
     def _load_icons(self):
         icons_dir = PROJECT_ROOT / "assets" / "icons"
-        for name in ("rec", "voice", "no_voice", "sending", "sent"):
+        for name in ("rec", "voice", "no_voice", "sending", "sent", "photo", "video"):
             path = icons_dir / f"{name}.png"
             if path.exists():
                 try:
@@ -1632,21 +1627,29 @@ class ViewerApp:
         txt = font.render(timer_str, True, (255, 255, 255))
         self.screen.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
 
-    def _send_status_box(self) -> tuple[int, int, int]:
-        """(centre x, centre y, size) of the voice-reply status: in the middle of the
-        screen, or small in the bottom-left corner (config.txt [Overlay]
-        send_status_corner = True)."""
-        sz = self._ui.send_status_size
-        if not SETTINGS.get('send_status_corner', False):
-            return self.w // 2, self.h // 2, sz
-        small = max(16, round(sz * SEND_STATUS_CORNER_SCALE))
-        margin = round(sz * SEND_STATUS_CORNER_MARGIN)
-        return margin + small // 2, self.h - margin - small // 2, small
+    def _draw_media_badge(self):
+        """config.txt [Overlay] media_badge = True: a small photo or video icon in the
+        bottom-left corner says what the session on screen is (so a video's cover
+        doesn't pass for a photo)."""
+        if not SETTINGS.get('media_badge', False) or self.current_session is None:
+            return
+        if not (self.video_path or self.current_image):
+            return
+        ui = self._ui
+        icon = self._scaled_icon('video' if self.video_path else 'photo', ui.media_badge_icon)
+        if icon is None:
+            return
+        d, m = ui.media_badge_size, ui.media_badge_margin
+        disc = pygame.Surface((d, d), pygame.SRCALPHA)
+        pygame.draw.circle(disc, (0, 0, 0, 150), (d // 2, d // 2), d // 2)
+        x, y = m, self.h - m - d
+        self.screen.blit(disc, (x, y))
+        self.screen.blit(icon, (x + (d - icon.get_width()) // 2, y + (d - icon.get_height()) // 2))
 
     def _draw_send_status(self):
-        """Voice reply feedback: a paper plane while it is being sent, a green check
-        once sent and a red "!" if it failed (both for a few seconds). Where:
-        _send_status_box."""
+        """Voice reply feedback in the middle of the screen: a paper plane while it is
+        being sent, a green check once sent and a red "!" if it failed (both for a
+        few seconds)."""
         if self.send_status is None:
             return
 
@@ -1654,13 +1657,13 @@ class ViewerApp:
             self.send_status = None
             return
 
-        cx, cy, sz = self._send_status_box()
+        cx, cy = self.w // 2, self.h // 2
+        sz = self._ui.send_status_size
         if self.send_status == "error":
-            inset = max(1, round(self._ui.send_status_inset * sz / self._ui.send_status_size))
             bg = pygame.Surface((sz, sz), pygame.SRCALPHA)
-            pygame.draw.circle(bg, (180, 0, 0, 200), (sz // 2, sz // 2), sz // 2 - inset)
+            pygame.draw.circle(bg, (180, 0, 0, 200), (sz // 2, sz // 2), sz // 2 - self._ui.send_status_inset)
             self.screen.blit(bg, (cx - sz // 2, cy - sz // 2))
-            font = self._get_font(max(8, round(self._ui.send_status_font * sz / self._ui.send_status_size)))
+            font = self._get_font(self._ui.send_status_font)
             txt = font.render("!", True, (255, 255, 255))
             self.screen.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
         elif self.send_status == "sending":
@@ -1865,6 +1868,10 @@ class ViewerApp:
                         self.state = "WAITING_ACTION"
                         self.slide_start_time = time.time()
                         self._last_input_time = time.time()
+
+        # What the session on screen is (photo / video), if enabled
+        if self.state in ("WAITING_ACTION", "PLAYING", "RECORDING"):
+            self._draw_media_badge()
 
         # Send-status overlay (drawn on top of any state)
         self._draw_send_status()
