@@ -1,6 +1,7 @@
 """Set-up hotspot: shared helpers, .env editing, nmcli/iw/tailscale wrappers, the daemon."""
 
 import json
+import re
 import os
 import stat
 
@@ -31,6 +32,10 @@ def test_wifi_qr_payload_escapes_special_characters():
 def test_hotspot_name_and_password():
     assert common.hotspot_ssid("dc:a6:32:d2:d7:3d") == "AmonaVision-d73d"
     assert common.hotspot_ssid(None) == "AmonaVision-setup"
+    assert common.hotspot_ssid("dc:a6:32:d2:d7:3d", "k7p2") == "AmonaVision-d73d-k7p2"
+    tags = {common.new_session_tag() for _ in range(50)}
+    assert len(tags) > 45 and all(len(t) == 4 and t.isalnum() for t in tags)
+    assert len(common.hotspot_ssid("dc:a6:32:d2:d7:3d", common.new_session_tag()).encode()) <= 32
     pw = common.new_hotspot_password()
     assert len(pw) == 10 and not set(pw) & set("01loI") and pw != common.new_hotspot_password()
 
@@ -132,6 +137,33 @@ def test_scan_dedupes_and_sorts():
                              {"ssid": "Cafe", "signal": 55, "secure": False}]
 
 
+def test_hotspot_channel_is_1_6_or_11_whichever_is_quietest():
+    scan = "nmcli -t -f SSID,SIGNAL,SECURITY,CHAN"
+    # AmonaVision3's neighbourhood: NetworkManager alone picked 13 there
+    n = Net(FakeRunner({scan: (0, "Casa:90:WPA2:6\n:60:WPA2:5\nVecino:70:WPA2:1\nLejos:20:WPA2:11\n"
+                                  "Casa5:95:WPA2:48\n", "")}))
+    n.scan()
+    assert n.quiet_channel() == 11
+    n = Net(FakeRunner({scan: (0, "A:50:WPA2:11\nB:40:WPA2:13\nC:60:WPA2:9\n", "")}))
+    n.scan()
+    assert n.quiet_channel() == 1
+    n = Net(FakeRunner({scan: (0, "", "")}))           # nothing around (or no scan): 6
+    n.scan()
+    assert n.quiet_channel() == 6
+    assert Net(FakeRunner()).quiet_channel() == 6
+
+
+def test_hotspot_gets_the_channel_it_is_given():
+    r = FakeRunner()
+    Net(r).start_hotspot("AmonaVision-d73d-k7p2", "abcd2345ef", channel=11)
+    add = next(c for c in r.calls if c[:3] == ["nmcli", "connection", "add"])
+    assert add[add.index("802-11-wireless.channel") + 1] == "11"
+    assert add[add.index("802-11-wireless.band") + 1] == "bg"
+    r = FakeRunner()
+    Net(r).start_hotspot("AmonaVision-d73d-k7p2", "abcd2345ef")
+    assert "802-11-wireless.channel" not in next(c for c in r.calls if c[:3] == ["nmcli", "connection", "add"])
+
+
 def test_online_ignores_the_hotspot_and_loopback():
     act = "nmcli -t -f NAME,TYPE,DEVICE connection show --active"
     assert not Net(FakeRunner({act: (0, f"{HOTSPOT_CON}:802-11-wireless:wlan0\nlo:loopback:lo\n", "")})).online()
@@ -215,8 +247,12 @@ class FakeNet:
     def saved_wifi(self):
         return self.saved
 
-    def start_hotspot(self, ssid, pw):
+    def quiet_channel(self):
+        return 11
+
+    def start_hotspot(self, ssid, pw, channel=None):
         self.log.append(("start_hotspot", ssid, pw))
+        self.channel = channel
         if self.hotspot_fails:
             return False, "no AP mode"
         self.hotspot = True
@@ -304,7 +340,8 @@ def test_hotspot_after_three_minutes_offline(d):
     d.t[0] += 1
     d.tick()
     s = state()
-    assert s["mode"] == "hotspot" and s["reason"] == "offline" and s["ssid"] == "AmonaVision-d73d"
+    assert s["mode"] == "hotspot" and s["reason"] == "offline"
+    assert re.fullmatch(r"AmonaVision-d73d-[a-z2-9]{4}", s["ssid"]) and d.fnet.channel == 11
     assert len(s["password"]) == 10 and s["url"] == "http://10.42.0.1/"
     assert s["scan"][0]["ssid"] == "Casa" and d.fnet.log[0] == "scan", "scan before the radio is taken"
     assert ("start", PORTAL_UNIT) in d.sysctl
@@ -312,7 +349,7 @@ def test_hotspot_after_three_minutes_offline(d):
 
 def test_offline_hotspot_retries_saved_networks_every_5_min_when_nobody_is_connected(d):
     go_offline_into_hotspot(d)
-    pw = state()["password"]
+    pw, ssid = state()["password"], state()["ssid"]
     d.t[0] += RETRY_EVERY
     d.fnet.station_count = 1                        # someone is configuring: don't pull the rug
     d.tick()
@@ -321,7 +358,7 @@ def test_offline_hotspot_retries_saved_networks_every_5_min_when_nobody_is_conne
     d.t[0] += RETRY_EVERY
     d.tick()                                        # router still down: hotspot comes back, same password
     assert d.fnet.log.count("connect_any") == 1 and state()["mode"] == "hotspot"
-    assert state()["password"] == pw
+    assert state()["password"] == pw and state()["ssid"] == ssid, "same network all session"
     d.fnet.connect_any_ok = True
     d.t[0] += RETRY_EVERY
     d.tick()
@@ -348,6 +385,23 @@ def test_wrong_wifi_password_is_forgotten_and_the_hotspot_returns(d):
                                                     "code": "no_connect", "ssid": "Nueva", "at": 0}
     assert state()["mode"] == "hotspot" and state()["password"] == pw
     assert state()["last_result"]["code"] == "no_connect"
+
+
+def test_every_set_up_session_is_a_new_network_to_the_phone(d):
+    # AmonaVision3, 2026-12-05: the 2nd opening under the same name, with a new password,
+    # got no connection attempt from the phone that had joined the 1st
+    seen = []
+    for _ in range(3):
+        req("enter_setup")
+        d.tick()
+        s = state()
+        assert s["mode"] == "hotspot"
+        seen.append((s["ssid"], s["password"]))
+        req("exit_setup")
+        d.tick()
+        assert state()["mode"] == "normal"
+    assert len({ssid for ssid, _ in seen}) == 3 and len({pw for _, pw in seen}) == 3
+    assert all(ssid.startswith("AmonaVision-d73d-") for ssid, _ in seen)
 
 
 def test_manual_set_up_by_buttons_and_idle_exit(d):

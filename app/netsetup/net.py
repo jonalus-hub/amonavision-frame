@@ -19,6 +19,8 @@ from .common import HOTSPOT_CON, HOTSPOT_IP, WIFI_CON_PREFIX
 Runner = Callable[[list, float], tuple]     # (argv, timeout) -> (returncode, stdout, stderr)
 
 UPLINK_TYPES = ("802-11-wireless", "802-3-ethernet", "gsm", "cdma", "bluetooth")
+# The non-overlapping 2.4 GHz channels; every device scans these (on a tie: 6 first)
+HOTSPOT_CHANNELS = (6, 1, 11)
 
 
 def run_command(argv: list, timeout: float = 30.0) -> tuple:
@@ -66,6 +68,7 @@ class Net:
         self.run = run
         self.iface = iface
         self.sys_net = sys_net
+        self.channel_use: list[tuple[int, int]] = []   # (channel, signal) from the last scan
 
     def _nmcli(self, *args, timeout: float = 30.0) -> tuple:
         return self.run(["nmcli", *args], timeout)
@@ -108,23 +111,37 @@ class Net:
     # --- Wi-Fi networks ---------------------------------------------------------
     def scan(self) -> list[dict]:
         """Networks in range, strongest first, one entry per SSID."""
-        rc, out, _ = self._nmcli("-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list",
+        rc, out, _ = self._nmcli("-t", "-f", "SSID,SIGNAL,SECURITY,CHAN", "device", "wifi", "list",
                                  "ifname", self.iface, "--rescan", "yes", timeout=30)
+        self.channel_use = []
         if rc != 0:
             return []
         best: dict[str, dict] = {}
         for line in out.splitlines():
             f = split_terse(line)
-            if len(f) < 3 or not f[0]:
+            if len(f) < 3:
                 continue
             try:
                 signal = int(f[1])
             except ValueError:
                 signal = 0
+            if len(f) >= 4 and f[3].isdigit():
+                self.channel_use.append((int(f[3]), signal))     # hidden networks count too
+            if not f[0]:
+                continue
             entry = {"ssid": f[0], "signal": signal, "secure": f[2] not in ("", "--")}
             if f[0] not in best or signal > best[f[0]]["signal"]:
                 best[f[0]] = entry
         return sorted(best.values(), key=lambda e: -e["signal"])
+
+    def quiet_channel(self) -> int:
+        """The hotspot's channel: 1, 6 or 11, whichever has the least Wi-Fi around it in
+        the last scan (6 on a tie). Left to itself, NetworkManager picked 13 on
+        AmonaVision3; that is legal in Europe, but many phones and laptops (set for the
+        US, older ones) never look there."""
+        def load(c: int) -> int:
+            return sum(max(sig, 1) for ch, sig in self.channel_use if ch <= 14 and abs(ch - c) <= 4)
+        return min(HOTSPOT_CHANNELS, key=load)
 
     def saved_wifi(self) -> list[dict]:
         """Wi-Fi networks NetworkManager knows (not the hotspot)."""
@@ -171,13 +188,14 @@ class Net:
         return rc == 0 and self.online()
 
     # --- the hotspot ------------------------------------------------------------
-    def start_hotspot(self, ssid: str, password: str) -> tuple[bool, str]:
+    def start_hotspot(self, ssid: str, password: str, channel: int | None = None) -> tuple[bool, str]:
         self._nmcli("radio", "wifi", "on")         # someone may have switched Wi-Fi off
         self._nmcli("connection", "delete", HOTSPOT_CON)
         rc, _, err = self._nmcli(
             "connection", "add", "type", "wifi", "ifname", self.iface, "con-name", HOTSPOT_CON,
             "ssid", ssid, "autoconnect", "no",
             "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
+            *(("802-11-wireless.channel", str(channel)) if channel else ()),
             "ipv4.method", "shared", "ipv4.addresses", f"{HOTSPOT_IP}/24", "ipv6.method", "disabled",
             "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password,
             "wifi-sec.proto", "rsn", "wifi-sec.pairwise", "ccmp", "wifi-sec.group", "ccmp",
