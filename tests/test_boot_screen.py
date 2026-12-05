@@ -60,7 +60,9 @@ def test_splash_and_viewer_draw_the_same_screen():
     # Plymouth refreshes 50 times a second: pi/30 a frame = 6 degrees = 300 degrees/s
     step = re.search(r"WHEEL_STEP = Math\.Pi / (\d+);", script).group(1)
     assert math.degrees(math.pi / int(step)) * 50 == pytest.approx(B.WHEEL_DEG_PER_S)
-    assert re.search(r"WHEEL_DIRECTION = -1;", script), "clockwise (checked on AmonaVision3)"
+    # Image.Rotate turns clockwise for a positive angle: measured on AmonaVision3's screen
+    # (with -1 the wheel's head went 164 -> 148 -> 135 -> 122 degrees: counter-clockwise)
+    assert re.search(r"WHEEL_DIRECTION = 1;", script), "clockwise"
 
 
 def test_layout_math():

@@ -27,10 +27,10 @@ placed.width = -1;
 placed.height = -1;
 
 # 300 degrees a second at 50 frames a second: 6 degrees (pi/30) a frame.
-# Plymouth's Image.Rotate turns the other way round for a positive angle, so the
-# clockwise wheel rotates by -angle.
+# Plymouth's Image.Rotate turns clockwise for a positive angle (checked on the
+# screen of AmonaVision3).
 WHEEL_STEP = Math.Pi / 30;
-WHEEL_DIRECTION = -1;
+WHEEL_DIRECTION = 1;
 
 fun place() {
     width = Window.GetWidth();
