@@ -36,8 +36,8 @@ time.time = lambda: FIXED
 import pygame  # noqa: E402
 import viewer  # noqa: E402
 
-# The start-up wheel turns with the clock: pin it at its first position for stable hashes
-viewer.bootsplash.wheel_angle = lambda seconds: 0.0
+# The start-up spinner moves with the clock: pin it at its first frame for stable hashes
+viewer.bootsplash.arc_state = lambda seconds: (0, 0.0)
 
 viewer.SETTINGS.update(fullscreen=False, window_width=W, window_height=H)
 viewer.DB_PATH = Path(tempfile.mkdtemp()) / "render.db"

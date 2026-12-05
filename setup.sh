@@ -346,7 +346,8 @@ if command -v plymouth-set-default-theme >/dev/null; then
     install -m 0644 "$SCRIPT_DIR/config/plymouth/amonavision.plymouth" \
         "$SCRIPT_DIR/config/plymouth/amonavision.script" "$PLY_THEME_DIR/"
     install -m 0644 "$APP_DIR/assets/logo.png" "$PLY_THEME_DIR/logo.png"
-    install -m 0644 "$APP_DIR/assets/spinner.png" "$PLY_THEME_DIR/spinner.png"
+    rm -f "$PLY_THEME_DIR/spinner.png" "$PLY_THEME_DIR"/arc-*.png
+    install -m 0644 "$APP_DIR"/assets/spinner/arc-*.png "$PLY_THEME_DIR/"
     plymouth-set-default-theme amonavision
     install -D -m 0644 "$SCRIPT_DIR/config/plymouth/plymouth-quit-amonavision.conf" \
         /etc/systemd/system/plymouth-quit.service.d/amonavision.conf

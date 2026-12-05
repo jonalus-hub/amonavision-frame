@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Draws assets/spinner.png: the start-up wheel (app/bootsplash.py).
+"""Draws assets/spinner/arc-<i>.png: the frames of the start-up wheel (app/bootsplash.py).
 
-Twelve white dots on a ring, like the dot in the logo. The one at 12 o'clock is
-the head; the others fade behind it, counter-clockwise, so the wheel reads as
-turning clockwise. Drawn 4x larger and scaled down, for smooth edges.
+An Android-style indeterminate spinner: a white arc with rounded ends that grows
+and shrinks while it turns. Frame i is the arc ARC_FRAMES long steps from
+ARC_MIN to ARC_MAX degrees, starting at 12 o'clock (its tail) and running
+clockwise to its head. The viewer and the boot splash pick the frame for the
+arc's length and rotate it to where its tail is. Drawn 4x larger and scaled
+down, for smooth edges.
 
     python3 tools/make-spinner.py      (needs pygame)
 """
@@ -13,25 +16,36 @@ import sys
 from pathlib import Path
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 import pygame  # noqa: E402
 
-SIZE, SS = 256, 4                      # final size, supersampling
-DOTS, RING, DOT = 12, 0.40, 0.065      # dot count; ring and dot radius as a share of SIZE
-FADE_MIN = 0.12                        # the last dot of the tail
+from app.bootsplash import ARC_FRAMES, ARC_MAX, ARC_MIN  # noqa: E402
+
+SIZE, SS = 160, 4             # final size, supersampling
+STROKE = 0.09                 # line width, share of SIZE (about Android's 4 dp on 48 dp)
+RADIUS = 0.5 - STROKE / 2 - 0.02
 
 
-def main(out: Path) -> None:
-    pygame.init()
+def frame(sweep: float) -> pygame.Surface:
     big = pygame.Surface((SIZE * SS, SIZE * SS), pygame.SRCALPHA)
-    c = SIZE * SS / 2
-    for i in range(DOTS):
-        a = -math.pi / 2 - 2 * math.pi * i / DOTS   # i = 0 at 12 o'clock, then counter-clockwise
-        alpha = FADE_MIN + (1 - FADE_MIN) * (1 - i / DOTS) ** 1.6
-        x, y = c + RING * SIZE * SS * math.cos(a), c + RING * SIZE * SS * math.sin(a)
-        pygame.draw.circle(big, (255, 255, 255, round(255 * alpha)), (x, y), DOT * SIZE * SS)
-    pygame.image.save(pygame.transform.smoothscale(big, (SIZE, SIZE)), str(out))
-    print(f"wrote {out}")
+    c, r, w = SIZE * SS / 2, RADIUS * SIZE * SS, STROKE * SIZE * SS / 2
+    steps = max(2, int(sweep * 4))
+    for k in range(steps + 1):                  # round dabs along the arc: rounded ends
+        a = math.radians(sweep * k / steps)      # 0 = 12 o'clock, clockwise
+        pygame.draw.circle(big, (255, 255, 255, 255), (c + r * math.sin(a), c - r * math.cos(a)), w)
+    return pygame.transform.smoothscale(big, (SIZE, SIZE))
+
+
+def main(out_dir: Path) -> None:
+    pygame.init()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("arc-*.png"):
+        old.unlink()
+    for i in range(ARC_FRAMES):
+        pygame.image.save(frame(ARC_MIN + (ARC_MAX - ARC_MIN) * i / (ARC_FRAMES - 1)), str(out_dir / f"arc-{i}.png"))
+    print(f"wrote {ARC_FRAMES} frames to {out_dir}")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "assets" / "spinner.png")
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "assets" / "spinner")

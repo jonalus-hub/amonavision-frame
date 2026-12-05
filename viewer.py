@@ -372,8 +372,10 @@ class ViewerApp:
         except pygame.error as e:
             logger.warning("Audio init failed: %s. Running without audio.", e)
             self._audio_available = False
-        # At boot Plymouth (logo + wheel) still owns the screen: have it let go now,
-        # right before the viewer opens the display (app/bootsplash.py)
+        # At boot Plymouth (logo + spinner) still owns the screen: have it let go now,
+        # right before the viewer opens the display, and carry on its animation from
+        # where it is (app/bootsplash.py)
+        self._wheel_t0 = bootsplash.splash_clock_origin()
         bootsplash.release_boot_splash()
         pygame.init()
         try:
@@ -412,7 +414,6 @@ class ViewerApp:
         self.bg_color = (0, 0, 0)
         self.send_status = None
         self._splash_start = time.time()
-        self._wheel_t0 = time.monotonic()
         self._icons = {}
         self._logo_surf = self._load_logo()
         self._wheel_surf = self._load_wheel()
@@ -562,17 +563,19 @@ class ViewerApp:
             logger.warning("Could not load logo.png: %s", e)
             return None
 
-    def _load_wheel(self) -> pygame.Surface | None:
-        """assets/spinner.png at the start-up size (app/bootsplash.py)."""
-        path = PROJECT_ROOT / "assets" / "spinner.png"
-        if self._logo_surf is None or not path.exists():
+    def _load_wheel(self) -> list[pygame.Surface] | None:
+        """The spinner's frames (assets/spinner/arc-*.png) at the start-up size
+        (app/bootsplash.py); None if any is missing."""
+        folder = PROJECT_ROOT / "assets" / "spinner"
+        if self._logo_surf is None:
             return None
         try:
             cx, cy, d = bootsplash.wheel_box(self.w, self.h, self._logo_surf.get_height())
             self._wheel_centre = (cx, cy)
-            return pygame.transform.smoothscale(pygame.image.load(str(path)).convert_alpha(), (d, d))
+            return [pygame.transform.smoothscale(pygame.image.load(str(folder / f"arc-{i}.png")).convert_alpha(), (d, d))
+                    for i in range(bootsplash.ARC_FRAMES)]
         except Exception as e:
-            logger.warning("Could not load spinner.png: %s", e)
+            logger.warning("Could not load the spinner (assets/spinner/): %s", e)
             return None
 
     def _splash_tick(self):
@@ -595,14 +598,15 @@ class ViewerApp:
         logger.info("Icons loaded: %s", list(self._icons.keys()))
 
     def _draw_splash(self):
-        """Start-up screen: the logo, centred on black, and the wheel turning clockwise
-        below it; nothing else. The same as the boot splash, in the same place."""
+        """Start-up screen: the logo, centred on black, and the spinner below it (an
+        arc growing and shrinking as it turns clockwise); nothing else. The same as
+        the boot splash, in the same place, at the same point of the animation."""
         if self._logo_surf:
             self.screen.blit(self._logo_surf, self._logo_pos)
         if self._wheel_surf:
-            angle = bootsplash.wheel_angle(time.monotonic() - self._wheel_t0)
-            wheel = pygame.transform.rotozoom(self._wheel_surf, -angle, 1.0)   # negative = clockwise
-            self.screen.blit(wheel, wheel.get_rect(center=self._wheel_centre))
+            frame, angle = bootsplash.arc_state(time.monotonic() - self._wheel_t0)
+            arc = pygame.transform.rotozoom(self._wheel_surf[frame], -angle, 1.0)   # negative = clockwise
+            self.screen.blit(arc, arc.get_rect(center=self._wheel_centre))
 
     def setup_gpio_buttons(self):
         """Set up the physical buttons through the HAL (gpiozero on rpi4)."""
