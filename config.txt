@@ -29,6 +29,10 @@ slideshow_interval = 10.0
 #                        someone still learning the buttons). Toggle it from
 #                        the web dashboard; not meant to be left on for
 #                        normal day-to-day use.
+# media_badge         → True → a small photo or video icon in the bottom-left
+#                        corner says whether what's on screen is a photo or a
+#                        video (a video's cover can look like a photo).
+#                        False → no icon
 enabled = True
 panel_width_mm = 230
 button_offset_cm = 1.0
@@ -36,6 +40,7 @@ bottom_margin_px = 48
 hide_after_seconds = 10.0
 pill_font_size = 42
 tutorial_mode = False
+media_badge = False
 
 [GPIO]
 # GPIO (BCM) pins of the physical buttons

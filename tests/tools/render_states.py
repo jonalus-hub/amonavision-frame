@@ -83,6 +83,7 @@ def reset():
     app._current_played = False
     app._brightness = 100
     app.is_recording = False
+    viewer.SETTINGS['media_badge'] = False
 
 
 def shot(name, setup):
@@ -168,6 +169,29 @@ def s_send_error():
     app.send_status_time = FIXED
 
 
+def s_sending():
+    app.current_image, app.img_x, app.img_y = land
+    app.send_status = "sending"
+    app.send_status_time = FIXED
+
+
+def s_sent():
+    app.current_image, app.img_x, app.img_y = land
+    app.send_status = "sent"
+    app.send_status_time = FIXED
+
+
+def s_photo_badge():
+    s_photo_land()
+    app.current_session = {"id": 1}
+    viewer.SETTINGS['media_badge'] = True
+
+
+def s_video_badge():
+    s_photo_badge()                     # the video's cover on screen
+    app.video_path = "video.mp4"
+
+
 def s_voice_playing():
     app.state = "PLAYING"
     app.current_image, app.img_x, app.img_y = port
@@ -185,7 +209,7 @@ def s_voice_playing_noicon():
 for fn in [s_splash, s_splash_nologo, s_idle_text, s_idle_image, s_loading_cover_badge,
            s_photo_land, s_photo_port, s_hint_play, s_hint_reply, s_recording,
            s_recording_noicon, s_recording_text, s_send_error, s_voice_playing,
-           s_voice_playing_noicon]:
+           s_voice_playing_noicon, s_sending, s_sent, s_photo_badge, s_video_badge]:
     viewer.AUDIO_RECORDING_AVAILABLE = False
     shot(fn.__name__[2:], fn)
 

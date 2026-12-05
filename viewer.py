@@ -159,6 +159,7 @@ def _parse_settings(config: configparser.ConfigParser) -> dict:
         'overlay_hide_after_seconds': config.getfloat  ('Overlay', 'hide_after_seconds', fallback=10.0),
         'overlay_pill_font_size':     config.getint    ('Overlay', 'pill_font_size',     fallback=42),
         'overlay_tutorial_mode':      config.getboolean('Overlay', 'tutorial_mode',      fallback=False),
+        'media_badge':                config.getboolean('Overlay', 'media_badge',        fallback=False),
     }
 
 
@@ -588,7 +589,7 @@ class ViewerApp:
 
     def _load_icons(self):
         icons_dir = PROJECT_ROOT / "assets" / "icons"
-        for name in ("rec", "voice", "no_voice"):
+        for name in ("rec", "voice", "no_voice", "sending", "sent", "photo", "video"):
             path = icons_dir / f"{name}.png"
             if path.exists():
                 try:
@@ -1649,10 +1650,29 @@ class ViewerApp:
         txt = font.render(timer_str, True, (255, 255, 255))
         self.screen.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
 
+    def _draw_media_badge(self):
+        """config.txt [Overlay] media_badge = True: a small photo or video icon in the
+        bottom-left corner says what the session on screen is (so a video's cover
+        doesn't pass for a photo)."""
+        if not SETTINGS.get('media_badge', False) or self.current_session is None:
+            return
+        if not (self.video_path or self.current_image):
+            return
+        ui = self._ui
+        icon = self._scaled_icon('video' if self.video_path else 'photo', ui.media_badge_icon)
+        if icon is None:
+            return
+        d, m = ui.media_badge_size, ui.media_badge_margin
+        disc = pygame.Surface((d, d), pygame.SRCALPHA)
+        pygame.draw.circle(disc, (0, 0, 0, 150), (d // 2, d // 2), d // 2)
+        x, y = m, self.h - m - d
+        self.screen.blit(disc, (x, y))
+        self.screen.blit(icon, (x + (d - icon.get_width()) // 2, y + (d - icon.get_height()) // 2))
+
     def _draw_send_status(self):
-        """Red "!" in the centre for a few seconds when a voice reply failed to send.
-        "sending" / "sent" draw nothing but keep the loop redrawing until the
-        status clears."""
+        """Voice reply feedback in the middle of the screen: a paper plane while it is
+        being sent, a green check once sent and a red "!" if it failed (both for a
+        few seconds)."""
         if self.send_status is None:
             return
 
@@ -1669,6 +1689,19 @@ class ViewerApp:
             font = self._get_font(self._ui.send_status_font)
             txt = font.render("!", True, (255, 255, 255))
             self.screen.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
+        elif self.send_status == "sending":
+            icon = self._scaled_icon('sending', max(8, round(sz * 0.56)))
+            if icon:
+                bg = pygame.Surface((sz, sz), pygame.SRCALPHA)
+                pygame.draw.circle(bg, (0, 0, 0, 170), (sz // 2, sz // 2), sz // 2)
+                self.screen.blit(bg, (cx - sz // 2, cy - sz // 2))
+                icon.set_alpha(int(150 + 105 * abs(math.sin(time.time() * 3.0))))   # breathing: still busy
+                self.screen.blit(icon, (cx - icon.get_width() // 2, cy - icon.get_height() // 2))
+                icon.set_alpha(None)
+        elif self.send_status == "sent":
+            icon = self._scaled_icon('sent', sz)          # the green disc with its check
+            if icon:
+                self.screen.blit(icon, (cx - sz // 2, cy - sz // 2))
 
     def _draw_no_voice_badge(self):
         """Centered mute icon shown for 5 s after pressing play with no voice note."""
@@ -1858,6 +1891,10 @@ class ViewerApp:
                         self.state = "WAITING_ACTION"
                         self.slide_start_time = time.time()
                         self._last_input_time = time.time()
+
+        # What the session on screen is (photo / video), if enabled
+        if self.state in ("WAITING_ACTION", "PLAYING", "RECORDING"):
+            self._draw_media_badge()
 
         # Send-status overlay (drawn on top of any state)
         self._draw_send_status()

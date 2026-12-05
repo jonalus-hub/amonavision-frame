@@ -1,5 +1,5 @@
 {
-  "_source": "Pixel values hard-coded in viewer.py at backup/pre-hal-2026-10-28 (945a592), as drawn on the 1024x600 panel. compute_layout(1024, 600) must reproduce them exactly.",
+  "_source": "Pixel values hard-coded in viewer.py at backup/pre-hal-2026-10-28 (945a592), as drawn on the 1024x600 panel. compute_layout(1024, 600) must reproduce them exactly. media_badge_* (2026-12-05) are new: the photo/video corner badge.",
   "rec_radius_base": 55,
   "rec_radius_pulse": 20,
   "rec_halo": 30,
@@ -31,5 +31,8 @@
   "mic_line_width": 3,
   "mic_stem_top": 26,
   "mic_stem_bottom": 36,
-  "mic_base_half": 15
+  "mic_base_half": 15,
+  "media_badge_icon": 26,
+  "media_badge_margin": 24,
+  "media_badge_size": 44
 }

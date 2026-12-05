@@ -1,5 +1,5 @@
 {
- "_source": "sha256 of every UI state rendered by tests/tools/render_states.py from backup/pre-hal-2026-10-28 (945a592), before the HAL. Font rasterisation depends on the pygame/SDL build, so the test only compares when they match. | splash + splash_nologo re-rendered 2026-12-05 (boot screen: centred logo, the spinner below it at its first frame)",
+ "_source": "sha256 of every UI state rendered by tests/tools/render_states.py from backup/pre-hal-2026-10-28 (945a592), before the HAL. Font rasterisation depends on the pygame/SDL build, so the test only compares when they match. | splash + splash_nologo re-rendered 2026-12-05 (boot screen: centred logo, the spinner below it at its first frame) | loading_cover_badge, recording, recording_text, voice_playing re-rendered 2026-12-05 with the new icons (assets/icons) | sending, sent, photo_badge, video_badge added 2026-12-05 (voice-reply status icons; [Overlay] media_badge)",
  "pygame": "2.5.8",
  "sdl": "2.32.10",
  "size": [
@@ -11,16 +11,20 @@
   "hint_reply": "ad199603fb215cd60faa83862877ef5785f27ecfd1b956950bd5be5e0a3c9b5d",
   "idle_image": "1dfb77edb4738283fd9c1d177c5d52b237e400603755f1a5b9d9da4feb889426",
   "idle_text": "6b3bb2696f669296ee792a14da94096c2e0f8cae9a56dd03b5264c1c125f4576",
-  "loading_cover_badge": "2c35d6f6f4e8426f97fa7890af3dc6f1ba51ede29d4aff60d00583fa4d4c7d3c",
+  "loading_cover_badge": "d90cbad0b9f1836e9a01d475b3de397027d6466797cc41a0e9c4c240f9033ba0",
+  "photo_badge": "ff7ba41f0a98b68940a1ea9088d6ce0e2faaa12f11aa37c8294dcaa15b82c430",
   "photo_land": "1dfb77edb4738283fd9c1d177c5d52b237e400603755f1a5b9d9da4feb889426",
   "photo_port": "bd879513ae99df3c7544ff7ce33ae9e245ac0c728580fac7c32f170b3ab8a682",
-  "recording": "4ae91f3a7be42e2c6f23c3af1f070c513233a828313b220c2d789b95e22e0569",
+  "recording": "ef33fe2e931d17711445070619ec8066c0cc077ef8251731a4461cd11a5b6b8c",
   "recording_noicon": "9cbb67a4590d75bfacf5872b228e4bb77e63cbc746001a763cfbdd398c5630df",
-  "recording_text": "34bfc40d6b71a1b7a94853a4812e6efa8dadbc2f47b238ce7701f4df26f25678",
+  "recording_text": "d0ae9a5cf61ab9a6244e5c834873c8659616c18b316bd1bcd7a7a92f4ba6a2cc",
   "send_error": "5c34652f7184f86dc0a154b8e99d05e6d173bf041f7d35b1c3e07711fcbdc096",
+  "sending": "889d00b6f67107acd2c0a53db6f7dbf3de39311523746443702354d66612c063",
+  "sent": "4be18dd55c42bffafedf32ad76a7bd13ca631eaba3bf6cd7a892c2dd2738d23f",
   "splash": "0c2249f4013f0a3c38e120106b2625e83e5b81756e10ea593fffd1b75068585d",
   "splash_nologo": "8df6d450b5a7cb358b9e8373af9fd9304e5912389c644f6c4bc66068380e88a3",
-  "voice_playing": "75d33e4b81994be153bb38b385456adcd7f1013a52d88253d04d6c8f36eae22a",
+  "video_badge": "ec7c676038c0771eb6190734712a9afad2fa0e30244374d03b367318ad735d2c",
+  "voice_playing": "6a0634462c8f8111cdadec04866325987131850b3ff434040549b8dd0550629f",
   "voice_playing_noicon": "a75987d3ec940739a15481f71c2d28e11362eaff9b4e02303e5abbe00e844842"
  }
 }
