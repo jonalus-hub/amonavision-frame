@@ -16,3 +16,17 @@ usbcore.autosuspend=-1
 consoleblank=0
 cgroup_enable=memory
 cgroup_memory=1
+
+# Boot screen: the logo and nothing else (setup.sh Step 3c). console=tty1 on the
+# stock line becomes console=tty3 (boot text off the screen); the rest is added.
+console=tty3
+quiet
+splash
+plymouth.ignore-serial-consoles
+logo.nologo
+loglevel=3
+vt.global_cursor_default=0
+systemd.show_status=false
+rd.systemd.show_status=false
+udev.log_level=3
+rd.udev.log_level=3

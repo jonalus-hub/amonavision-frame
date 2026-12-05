@@ -1,0 +1,43 @@
+# AmonaVision boot splash: the logo (assets/logo.png) on black, nothing else.
+#
+# Same size and place as the frame's own start-up screen (viewer.py: _load_logo,
+# SPLASH_LOGO_MAX_W/H): at most 55% of the width and 40% of the height, never
+# enlarged, centred. So when the viewer takes over the screen, the logo stays put.
+#
+# The screen may not exist yet when this starts (the display driver loads after
+# the initramfs), so the logo is placed in the refresh callback, again whenever
+# the screen size changes.
+#
+# Installed by setup.sh (Step 3c) to /usr/share/plymouth/themes/amonavision/.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+logo.image = Image("logo.png");
+logo.sprite = Sprite();
+placed.width = -1;
+placed.height = -1;
+
+fun place_logo() {
+    width = Window.GetWidth();
+    height = Window.GetHeight();
+    if (width > 0 && height > 0 && (width != global.placed.width || height != global.placed.height)) {
+        global.placed.width = width;
+        global.placed.height = height;
+        scale = Math.Min(width * 0.55 / global.logo.image.GetWidth(),
+                         height * 0.40 / global.logo.image.GetHeight());
+        if (scale > 1) {
+            scale = 1;
+        }
+        scaled = global.logo.image.Scale(Math.Int(global.logo.image.GetWidth() * scale),
+                                         Math.Int(global.logo.image.GetHeight() * scale));
+        global.logo.sprite.SetImage(scaled);
+        global.logo.sprite.SetX(Window.GetX() + Math.Int((width - scaled.GetWidth()) / 2));
+        global.logo.sprite.SetY(Window.GetY() + Math.Int((height - scaled.GetHeight()) / 2));
+    }
+}
+
+Plymouth.SetRefreshFunction(place_logo);
+place_logo();
+
+# Nothing else: a script theme draws no messages, prompts or progress unless told to.

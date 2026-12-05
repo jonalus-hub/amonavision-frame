@@ -80,6 +80,12 @@ SETUP_COMBO_SECONDS = 10.0
 # ...and the two presses must start within this many seconds of each other, so a
 # button whose release got lost (a flaky board) can't pair with a later press.
 SETUP_COMBO_PAIR_SECONDS = 3.0
+
+# Start-up logo (assets/logo.png): at most this share of the screen's width and
+# height, never enlarged, centred. config/plymouth/amonavision.script (the boot
+# splash) uses the same numbers, so the logo doesn't jump when the viewer takes over.
+SPLASH_LOGO_MAX_W = 0.55
+SPLASH_LOGO_MAX_H = 0.40
 # When set-up ends, "Connected to <network>" stays on screen this long; the
 # daemon's note of it is only used while it is this fresh (not a stale one at start-up)
 SETUP_CONNECTED_SECONDS = 8.0
@@ -405,7 +411,6 @@ class ViewerApp:
         # Show splash immediately — before DB/GPIO init runs
         self.bg_color = (0, 0, 0)
         self.send_status = None
-        self._spinner_angle = 0.0
         self._splash_start = time.time()
         self._icons = {}
         self._logo_surf = self._load_logo()
@@ -540,13 +545,17 @@ class ViewerApp:
             self.setup_gpio_buttons()
 
     def _load_logo(self) -> pygame.Surface | None:
+        """assets/logo.png at the start-up size. The boot splash draws the same file
+        the same way (config/plymouth/amonavision.script: at most SPLASH_LOGO_MAX_W of
+        the width and SPLASH_LOGO_MAX_H of the height, centred), so the hand-over
+        from the boot splash to the viewer doesn't move the logo."""
         logo_path = PROJECT_ROOT / "assets" / "logo.png"
         if not logo_path.exists():
             return None
         try:
             img = pygame.image.load(str(logo_path)).convert_alpha()
-            max_w = int(self.w * 0.55)
-            max_h = int(self.h * 0.40)
+            max_w = int(self.w * SPLASH_LOGO_MAX_W)
+            max_h = int(self.h * SPLASH_LOGO_MAX_H)
             scale = min(max_w / img.get_width(), max_h / img.get_height(), 1.0)
             new_size = (int(img.get_width() * scale), int(img.get_height() * scale))
             return pygame.transform.smoothscale(img, new_size)
@@ -566,24 +575,10 @@ class ViewerApp:
         logger.info("Icons loaded: %s", list(self._icons.keys()))
 
     def _draw_splash(self):
-        ui = self._ui
-        cx, cy = self.w // 2, self.h // 2
-
+        """Start-up screen: the logo, centred on black, and nothing else (no spinner,
+        no text), exactly where the boot splash left it."""
         if self._logo_surf:
-            logo_rect = self._logo_surf.get_rect(center=(cx, cy - ui.splash_logo_offset_y))
-            self.screen.blit(self._logo_surf, logo_rect)
-            spinner_cy = logo_rect.bottom + ui.splash_spinner_gap
-        else:
-            font = self._get_font(ui.splash_text_font)
-            txt = font.render("AmonaVision", True, (220, 220, 220))
-            self.screen.blit(txt, txt.get_rect(center=(cx, cy - ui.splash_text_offset_y)))
-            spinner_cy = cy + ui.splash_spinner_offset_y
-
-        r = ui.spinner_radius
-        arc_rect = pygame.Rect(cx - r, spinner_cy - r, r * 2, r * 2)
-        a = math.radians(self._spinner_angle)
-        pygame.draw.arc(self.screen, (200, 200, 200), arc_rect, a, a + math.radians(290), ui.spinner_width)
-        self._spinner_angle = (self._spinner_angle + 6) % 360
+            self.screen.blit(self._logo_surf, self._logo_surf.get_rect(center=(self.w // 2, self.h // 2)))
 
     def setup_gpio_buttons(self):
         """Set up the physical buttons through the HAL (gpiozero on rpi4)."""

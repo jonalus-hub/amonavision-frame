@@ -79,7 +79,6 @@ def reset():
     app._last_input_time = 0.0
     app._current_played = False
     app._brightness = 100
-    app._spinner_angle = 0.0
     app.is_recording = False
 
 

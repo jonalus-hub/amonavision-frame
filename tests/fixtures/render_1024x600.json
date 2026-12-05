@@ -1,5 +1,5 @@
 {
- "_source": "sha256 of every UI state rendered by tests/tools/render_states.py from backup/pre-hal-2026-10-28 (945a592), before the HAL. Font rasterisation depends on the pygame/SDL build, so the test only compares when they match.",
+ "_source": "sha256 of every UI state rendered by tests/tools/render_states.py from backup/pre-hal-2026-10-28 (945a592), before the HAL. Font rasterisation depends on the pygame/SDL build, so the test only compares when they match. | splash + splash_nologo re-rendered 2026-12-05: logo only, centred, no spinner/text (boot screen)",
  "pygame": "2.5.8",
  "sdl": "2.32.10",
  "size": [
@@ -18,8 +18,8 @@
   "recording_noicon": "9cbb67a4590d75bfacf5872b228e4bb77e63cbc746001a763cfbdd398c5630df",
   "recording_text": "34bfc40d6b71a1b7a94853a4812e6efa8dadbc2f47b238ce7701f4df26f25678",
   "send_error": "5c34652f7184f86dc0a154b8e99d05e6d173bf041f7d35b1c3e07711fcbdc096",
-  "splash": "d36d0db0471eb7a07c817cff8705b255b8ecfdf50f90a58a6ef38a2bec402208",
-  "splash_nologo": "844ca72523bba21af74b170cd84dcd40eaef9fcdf0b6f4e7efe8b641739fc1e4",
+  "splash": "02d2a993806692c696f9c982be52d710c0949c86bb7a901fe1c6ae8b2c266abf",
+  "splash_nologo": "8df6d450b5a7cb358b9e8373af9fd9304e5912389c644f6c4bc66068380e88a3",
   "voice_playing": "75d33e4b81994be153bb38b385456adcd7f1013a52d88253d04d6c8f36eae22a",
   "voice_playing_noicon": "a75987d3ec940739a15481f71c2d28e11362eaff9b4e02303e5abbe00e844842"
  }

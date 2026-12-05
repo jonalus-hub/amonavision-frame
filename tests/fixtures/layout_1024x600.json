@@ -1,12 +1,5 @@
 {
   "_source": "Pixel values hard-coded in viewer.py at backup/pre-hal-2026-10-28 (945a592), as drawn on the 1024x600 panel. compute_layout(1024, 600) must reproduce them exactly.",
-  "splash_logo_offset_y": 55,
-  "splash_spinner_gap": 55,
-  "splash_text_font": 80,
-  "splash_text_offset_y": 40,
-  "splash_spinner_offset_y": 40,
-  "spinner_radius": 30,
-  "spinner_width": 4,
   "rec_radius_base": 55,
   "rec_radius_pulse": 20,
   "rec_halo": 30,
