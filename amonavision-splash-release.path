@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch for the AmonaVision viewer asking for the screen at boot
+
+[Path]
+# The viewer (app/bootsplash.py) runs as the app user and can't talk to Plymouth
+# (it only takes orders from root); it drops this flag right before it opens the
+# display, and the service deletes it once Plymouth has let go.
+PathExists=/run/amonavision/release-splash
+Unit=amonavision-splash-release.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,11 +1,16 @@
-"""The boot screen: only the logo, from the boot splash (Plymouth) to the viewer's
-start-up screen, at the same size and place, and nothing else on the screen."""
+"""The boot screen: the logo and the wheel turning below it, from the boot splash
+(Plymouth) to the viewer's start-up screen, at the same size and place, and
+nothing else on the screen."""
 
 import configparser
+import math
 import re
+import threading
+import time
 
 import pytest
 
+from app import bootsplash
 from conftest import PROJECT_ROOT
 
 PLY = PROJECT_ROOT / "config" / "plymouth"
@@ -33,23 +38,83 @@ def test_plymouth_theme_points_at_its_script_and_images():
     assert theme["script"]["ImageDir"] == d
     assert theme["script"]["ScriptFile"] == f"{d}/amonavision.script"
     script = (PLY / "amonavision.script").read_text()
-    assert 'Image("logo.png")' in script and "Plymouth.SetRefreshFunction(place_logo)" in script
+    assert 'Image("logo.png")' in script and 'Image("spinner.png")' in script
+    assert "Plymouth.SetRefreshFunction(refresh)" in script
     # balanced braces / parentheses: a broken script shows a black screen at boot
     code = re.sub(r"#.*", "", script)
     assert code.count("{") == code.count("}") and code.count("(") == code.count(")")
 
 
-def test_splash_and_viewer_size_the_logo_the_same_way():
-    import viewer
+def test_splash_and_viewer_draw_the_same_screen():
+    """Plymouth's script repeats app/bootsplash.py's numbers: same logo, same wheel,
+    same place, same speed, so nothing moves when the viewer takes over."""
     script = (PLY / "amonavision.script").read_text()
-    assert f"width * {viewer.SPLASH_LOGO_MAX_W}" in script
-    assert f"height * {viewer.SPLASH_LOGO_MAX_H}" in script
-    assert "if (scale > 1)" in script, "never enlarged, like the viewer (min(..., 1.0))"
+    B = bootsplash
+    def number(pattern):
+        return float(re.search(pattern, script).group(1))
+    assert number(r"width \* ([\d.]+) / global\.logo\.image\.GetWidth\(\)") == B.LOGO_MAX_W
+    assert number(r"height \* ([\d.]+) / global\.logo\.image\.GetHeight\(\)") == B.LOGO_MAX_H
+    assert "if (scale > 1)" in script, "never enlarged, like min(..., 1.0)"
+    assert number(r"d = Math\.Int\(height \* ([\d.]+)\);") == B.WHEEL_SIZE
+    assert number(r"logo_y \+ logo_h \+ Math\.Int\(height \* ([\d.]+)\) \+ d / 2") == B.WHEEL_GAP
+    # Plymouth refreshes 50 times a second: pi/30 a frame = 6 degrees = 300 degrees/s
+    step = re.search(r"WHEEL_STEP = Math\.Pi / (\d+);", script).group(1)
+    assert math.degrees(math.pi / int(step)) * 50 == pytest.approx(B.WHEEL_DEG_PER_S)
+    assert re.search(r"WHEEL_DIRECTION = -1;", script), "clockwise (checked on AmonaVision3)"
+
+
+def test_layout_math():
+    # AmonaVision3's panel, the logo and the wheel
+    x, y, w, h = bootsplash.logo_box(1920, 1280, 1167, 800)
+    assert (x, y, w, h) == (587, 384, 746, 512)
+    cx, cy, d = bootsplash.wheel_box(1920, 1280, h)
+    assert (cx, d) == (960, 83) and cy == 384 + 512 + 76 + 41.5
+    assert bootsplash.logo_box(400, 300, 1167, 800)[2:] == (175, 120)   # the height limits it
+    assert bootsplash.logo_box(5000, 5000, 1167, 800)[2:] == (1167, 800), "never enlarged"
+    assert bootsplash.wheel_angle(0) == 0 and bootsplash.wheel_angle(1.2) == pytest.approx(0, abs=1e-9)
+    assert bootsplash.wheel_angle(0.3) == pytest.approx(90)
+
+
+def test_wheel_is_white_dots_with_the_head_on_top():
+    pygame = pytest.importorskip("pygame")
+    img = pygame.image.load(str(PROJECT_ROOT / "assets" / "spinner.png"))
+    w, h = img.get_size()
+    assert w == h and img.get_flags() & pygame.SRCALPHA
+    c, r = w / 2, w * 0.40
+    alphas = [img.get_at((int(c + r * math.cos(-math.pi / 2 - 2 * math.pi * i / 12)),
+                          int(c + r * math.sin(-math.pi / 2 - 2 * math.pi * i / 12)))).a for i in range(12)]
+    assert alphas[0] == max(alphas) and alphas == sorted(alphas, reverse=True), \
+        "brightest at 12 o'clock, fading counter-clockwise behind it (so it reads as turning clockwise)"
+    assert img.get_at((0, 0)).a == 0 and img.get_at((int(c), int(c))).a == 0
+
+
+def test_release_waits_for_the_helper(tmp_path):
+    pid, flag = tmp_path / "plymouth.pid", tmp_path / "release-splash"
+    assert bootsplash.release_boot_splash(flag=flag, plymouth_pid=pid) is False
+    assert not flag.exists(), "Plymouth not running (any start after the boot): nothing to ask"
+    pid.write_text("123")
+
+    def helper():
+        while not flag.exists():
+            time.sleep(0.01)
+        time.sleep(0.1)
+        flag.unlink()
+    t = threading.Thread(target=helper)
+    t.start()
+    assert bootsplash.release_boot_splash(timeout=3, flag=flag, plymouth_pid=pid) is True
+    t.join()
+    t0 = time.monotonic()                     # no helper: give up, clean up, go on
+    assert bootsplash.release_boot_splash(timeout=0.3, flag=flag, plymouth_pid=pid) is False
+    assert not flag.exists() and time.monotonic() - t0 < 2
 
 
 def test_setup_installs_the_theme_and_quiets_the_boot():
     for needle in ("apt-get install -y --no-install-recommends plymouth",
                    'install -m 0644 "$APP_DIR/assets/logo.png" "$PLY_THEME_DIR/logo.png"',
+                   'install -m 0644 "$APP_DIR/assets/spinner.png" "$PLY_THEME_DIR/spinner.png"',
+                   "install_unit amonavision-splash-release.path",
+                   "install_unit amonavision-splash-release.service",
+                   "systemctl enable amonavision-splash-release.path",
                    "plymouth-set-default-theme amonavision",
                    "/etc/systemd/system/plymouth-quit.service.d/amonavision.conf",
                    "disable_splash=1", "console=tty3", "systemctl disable getty@tty1.service",
@@ -63,9 +128,23 @@ def test_setup_installs_the_theme_and_quiets_the_boot():
 
 
 def test_frame_takes_the_screen_from_the_splash_without_a_gap():
+    # the viewer asks right before it opens the display; root does it
+    path_unit = (PROJECT_ROOT / "amonavision-splash-release.path").read_text()
+    assert f"PathExists={bootsplash.RELEASE_FLAG}" in path_unit
+    service = (PROJECT_ROOT / "amonavision-splash-release.service").read_text()
+    start = re.search(r"^ExecStart=(.*)$", service, re.M).group(1)
+    assert "plymouth deactivate" in start and f"rm -f {bootsplash.RELEASE_FLAG}" in start
+    assert start.index("plymouth deactivate") < start.index("rm -f"), "the flag goes once Plymouth let go"
+    import inspect
+    import viewer
+    init = inspect.getsource(viewer.ViewerApp.__init__)
+    assert init.index("release_boot_splash()") < init.index("pygame.display.init()")
+    assert init.index("pygame.mixer.init(") < init.index("release_boot_splash()"), "audio first"
+    # without the helper (older install) the service lets Plymouth go itself
     unit = (PROJECT_ROOT / "amonavision.service").read_text()
     pre = [ln for ln in unit.splitlines() if ln.startswith("ExecStartPre=") and "plymouth" in ln]
     assert len(pre) == 1 and pre[0].startswith("ExecStartPre=+-"), "as root, never failing the start"
+    assert "[ -e /etc/systemd/system/amonavision-splash-release.path ] ||" in pre[0]
     assert "plymouth deactivate" in pre[0] and "plymouth --ping" in pre[0]
     # Plymouth quits only once the viewer is up: its heartbeat file
     from app.video import runtime
@@ -79,7 +158,7 @@ def test_frame_takes_the_screen_from_the_splash_without_a_gap():
     assert wait < int(re.search(r"TimeoutStartSec=(\d+)", dropin).group(1)), "the wait fits in the timeout"
 
 
-def test_viewer_start_up_screen_is_only_the_centred_logo(tmp_path):
+def test_viewer_start_up_screen_is_the_logo_and_the_turning_wheel(tmp_path, monkeypatch):
     pygame = pytest.importorskip("pygame")
     import viewer
     w, h = 1024, 600
@@ -88,14 +167,34 @@ def test_viewer_start_up_screen_is_only_the_centred_logo(tmp_path):
     app = viewer.ViewerApp()
     try:
         app.state = "SPLASH"
+        x, y, lw, lh = bootsplash.logo_box(w, h, 1167, 800)
+        cx, cy, d = bootsplash.wheel_box(w, h, lh)
+
+        def lit_outside_and_wheel_head():
+            app.draw()
+            outside, head = [], None
+            for px in range(0, w, 2):
+                for py in range(0, h, 2):
+                    c = app.screen.get_at((px, py))[:3]
+                    if c == (0, 0, 0):
+                        continue
+                    in_logo = x - 2 <= px <= x + lw + 2 and y - 2 <= py <= y + lh + 2
+                    in_wheel = abs(px - cx) <= d / 2 + 2 and abs(py - cy) <= d / 2 + 2
+                    if not (in_logo or in_wheel):
+                        outside.append((px, py))
+                    elif in_wheel and (head is None or sum(c) > head[0]):
+                        head = (sum(c), px, py)
+            return outside, head
+
+        monkeypatch.setattr(viewer.bootsplash, "wheel_angle", lambda s: 0.0)
+        outside, head0 = lit_outside_and_wheel_head()
+        assert outside == [], "nothing but the logo and the wheel"
+        assert head0 and head0[2] < cy and abs(head0[1] - cx) <= 3, "head at 12 o'clock"
+        monkeypatch.setattr(viewer.bootsplash, "wheel_angle", lambda s: 90.0)
+        _, head90 = lit_outside_and_wheel_head()
+        assert head90[1] > cx and abs(head90[2] - cy) <= 3, "a quarter turn later it is at 3 o'clock: clockwise"
+        app._logo_surf = app._wheel_surf = None     # no files: a black screen, nothing else
         app.draw()
-        lit = [(x, y) for x in range(0, w, 2) for y in range(0, h, 2) if app.screen.get_at((x, y))[:3] != (0, 0, 0)]
-        xs, ys = [p[0] for p in lit], [p[1] for p in lit]
-        assert abs((min(xs) + max(xs)) / 2 - w / 2) <= 4 and abs((min(ys) + max(ys)) / 2 - h / 2) <= 4, "centred"
-        assert max(ys) - min(ys) <= h * viewer.SPLASH_LOGO_MAX_H + 2, "nothing below it: no spinner, no text"
-        assert max(xs) - min(xs) <= w * viewer.SPLASH_LOGO_MAX_W + 2
-        app._logo_surf = None                       # no logo file: a black screen, nothing else
-        app.draw()
-        assert all(app.screen.get_at((x, y))[:3] == (0, 0, 0) for x in range(0, w, 16) for y in range(0, h, 16))
+        assert all(app.screen.get_at((px, py))[:3] == (0, 0, 0) for px in range(0, w, 16) for py in range(0, h, 16))
     finally:
         pygame.display.quit()

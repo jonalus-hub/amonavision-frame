@@ -94,8 +94,11 @@ def overflows(layout: Layout, width: int, height: int) -> list[str]:
         if left < 0 or top < 0 or right > width or bottom > height:
             problems.append(f"{name}: ({left:.0f},{top:.0f})-({right:.0f},{bottom:.0f}) outside {width}x{height}")
 
-    # Splash: just the logo, at most 55% of the width and 40% of the height, centred
+    # Splash: the logo (at most 55% of the width and 40% of the height, centred) and
+    # the wheel below it (app/bootsplash.py)
     check("splash logo", cx - width * 0.55 / 2, cy - height * 0.40 / 2, cx + width * 0.55 / 2, cy + height * 0.40 / 2)
+    wheel_bottom = cy + height * 0.40 / 2 + height * (0.06 + 0.065)
+    check("splash wheel", cx - height * 0.065 / 2, wheel_bottom - height * 0.065, cx + height * 0.065 / 2, wheel_bottom)
     r = L.rec_radius_base + L.rec_radius_pulse + L.rec_halo
     check("recording indicator", cx - r, cy - r, cx + r, cy + r)
     s = L.send_status_size / 2

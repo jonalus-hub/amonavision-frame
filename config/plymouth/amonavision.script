@@ -1,12 +1,16 @@
-# AmonaVision boot splash: the logo (assets/logo.png) on black, nothing else.
+# AmonaVision boot splash: the logo (assets/logo.png) on black, and below it a
+# wheel of dots (assets/spinner.png) turning clockwise. Nothing else.
 #
-# Same size and place as the frame's own start-up screen (viewer.py: _load_logo,
-# SPLASH_LOGO_MAX_W/H): at most 55% of the width and 40% of the height, never
-# enlarged, centred. So when the viewer takes over the screen, the logo stays put.
+# The same screen as the frame's own start-up screen (app/bootsplash.py; keep the
+# numbers in step, tests/test_boot_screen.py checks them):
+#   logo  : at most 55% of the width and 40% of the height, never enlarged, centred
+#   wheel : 6.5% of the height across, 6% of the height below the logo, centred,
+#           one clockwise turn in 1.2 s (300 degrees a second)
+# So when the viewer takes over the screen, nothing moves.
 #
 # The screen may not exist yet when this starts (the display driver loads after
-# the initramfs), so the logo is placed in the refresh callback, again whenever
-# the screen size changes.
+# the initramfs), so the layout is (re)computed in the refresh callback whenever
+# the screen size changes. Plymouth calls it 50 times a second.
 #
 # Installed by setup.sh (Step 3c) to /usr/share/plymouth/themes/amonavision/.
 
@@ -15,10 +19,20 @@ Window.SetBackgroundBottomColor(0, 0, 0);
 
 logo.image = Image("logo.png");
 logo.sprite = Sprite();
+wheel.image = Image("spinner.png");
+wheel.sprite = Sprite();
+wheel.angle = 0;
+wheel.ready = 0;
 placed.width = -1;
 placed.height = -1;
 
-fun place_logo() {
+# 300 degrees a second at 50 frames a second: 6 degrees (pi/30) a frame.
+# Plymouth's Image.Rotate turns the other way round for a positive angle, so the
+# clockwise wheel rotates by -angle.
+WHEEL_STEP = Math.Pi / 30;
+WHEEL_DIRECTION = -1;
+
+fun place() {
     width = Window.GetWidth();
     height = Window.GetHeight();
     if (width > 0 && height > 0 && (width != global.placed.width || height != global.placed.height)) {
@@ -29,15 +43,36 @@ fun place_logo() {
         if (scale > 1) {
             scale = 1;
         }
-        scaled = global.logo.image.Scale(Math.Int(global.logo.image.GetWidth() * scale),
-                                         Math.Int(global.logo.image.GetHeight() * scale));
-        global.logo.sprite.SetImage(scaled);
-        global.logo.sprite.SetX(Window.GetX() + Math.Int((width - scaled.GetWidth()) / 2));
-        global.logo.sprite.SetY(Window.GetY() + Math.Int((height - scaled.GetHeight()) / 2));
+        logo_w = Math.Int(global.logo.image.GetWidth() * scale);
+        logo_h = Math.Int(global.logo.image.GetHeight() * scale);
+        logo_y = Math.Int((height - logo_h) / 2);
+        global.logo.sprite.SetImage(global.logo.image.Scale(logo_w, logo_h));
+        global.logo.sprite.SetX(Window.GetX() + Math.Int((width - logo_w) / 2));
+        global.logo.sprite.SetY(Window.GetY() + logo_y);
+
+        d = Math.Int(height * 0.065);
+        global.wheel.scaled = global.wheel.image.Scale(d, d);
+        global.wheel.cx = Window.GetX() + width / 2;
+        global.wheel.cy = Window.GetY() + logo_y + logo_h + Math.Int(height * 0.06) + d / 2;
+        global.wheel.ready = 1;
     }
 }
 
-Plymouth.SetRefreshFunction(place_logo);
-place_logo();
+fun refresh() {
+    place();
+    if (global.wheel.ready) {
+        global.wheel.angle = global.wheel.angle + global.WHEEL_STEP;
+        if (global.wheel.angle >= 2 * Math.Pi) {
+            global.wheel.angle = global.wheel.angle - 2 * Math.Pi;
+        }
+        turned = global.wheel.scaled.Rotate(global.WHEEL_DIRECTION * global.wheel.angle);
+        global.wheel.sprite.SetImage(turned);
+        global.wheel.sprite.SetX(Math.Int(global.wheel.cx - turned.GetWidth() / 2));
+        global.wheel.sprite.SetY(Math.Int(global.wheel.cy - turned.GetHeight() / 2));
+    }
+}
+
+Plymouth.SetRefreshFunction(refresh);
+refresh();
 
 # Nothing else: a script theme draws no messages, prompts or progress unless told to.

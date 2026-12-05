@@ -40,14 +40,13 @@ Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=GPIOZERO_PIN_FACTORY=lgpio
 # Kill any escaped process instances not in this service cgroup
 ExecStartPre=/bin/bash -c 'pkill -9 -f "viewer[.]py" 2>/dev/null; pkill -9 -f "run[.]py" 2>/dev/null; pkill -9 -f "start[.]py" 2>/dev/null; sleep 1; exit 0'
-# At boot the splash (Plymouth, setup.sh Step 3c) still owns the screen. Ask it to
-# let go of the display (deactivate: it drops DRM master but leaves the logo up),
-# so the viewer can take the screen and draw the same logo over it. Without this
-# the viewer could start while Plymouth still held the display, and then never
-# get it ("Could not queue pageflip: -13", seen on a slow boot). Later starts:
-# Plymouth isn't running, nothing to do. Runs as root (+): Plymouth only takes
-# orders from root.
-ExecStartPre=+-/bin/sh -c 'command -v plymouth >/dev/null && plymouth --ping && plymouth deactivate; exit 0'
+# At boot the splash (Plymouth, setup.sh Step 3c) still owns the screen. The
+# viewer asks for it right before it opens the display (app/bootsplash.py, via
+# amonavision-splash-release.path), so the splash's wheel keeps turning until then.
+# Without that helper (an older install), Plymouth is told to let go here instead,
+# or the viewer would never get the display ("Could not queue pageflip: -13").
+# Runs as root (+): Plymouth only takes orders from root.
+ExecStartPre=+-/bin/sh -c '[ -e /etc/systemd/system/amonavision-splash-release.path ] || { command -v plymouth >/dev/null && plymouth --ping && plymouth deactivate; }; exit 0'
 # Wait for PipeWire audio socket (up to 20s) — local dependency, not network
 ExecStartPre=/bin/bash -c 'for i in $(seq 1 20); do [ -S /run/user/1000/pulse/native ] && exit 0; sleep 1; done; exit 0'
 KillMode=control-group

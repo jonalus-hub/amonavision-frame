@@ -324,9 +324,10 @@ ok "cmdline.txt: USB autosuspend + blanking off, touchscreen HID ignored, HDMI f
 # (assets/logo.png) on black:
 #   - no rainbow square from the firmware (disable_splash=1);
 #   - Plymouth with the "amonavision" theme (config/plymouth/) draws the logo
-#     as soon as the display driver is up — same size and place as the
-#     viewer's start-up screen, which takes over from it (amonavision.service
-#     tells Plymouth to let go of the display first: ExecStartPre deactivate;
+#     and a wheel turning below it as soon as the display driver is up — same
+#     size and place as the viewer's start-up screen (app/bootsplash.py), which
+#     takes over from it (the viewer asks Plymouth to let go right before it
+#     opens the display: amonavision-splash-release.path;
 #     Plymouth only quits once the viewer is up, keeping the screen as it is:
 #     plymouth-quit-amonavision.conf, quit --retain-splash);
 #   - the kernel's and systemd's boot messages go to tty3, not the screen
@@ -345,10 +346,14 @@ if command -v plymouth-set-default-theme >/dev/null; then
     install -m 0644 "$SCRIPT_DIR/config/plymouth/amonavision.plymouth" \
         "$SCRIPT_DIR/config/plymouth/amonavision.script" "$PLY_THEME_DIR/"
     install -m 0644 "$APP_DIR/assets/logo.png" "$PLY_THEME_DIR/logo.png"
+    install -m 0644 "$APP_DIR/assets/spinner.png" "$PLY_THEME_DIR/spinner.png"
     plymouth-set-default-theme amonavision
     install -D -m 0644 "$SCRIPT_DIR/config/plymouth/plymouth-quit-amonavision.conf" \
         /etc/systemd/system/plymouth-quit.service.d/amonavision.conf
+    install_unit amonavision-splash-release.service
+    install_unit amonavision-splash-release.path
     systemctl daemon-reload
+    systemctl enable amonavision-splash-release.path
 fi
 grep -qxF "disable_splash=1" "$CONFIG" || printf '\n[all]\ndisable_splash=1\n' >> "$CONFIG"
 # The kernel console moves off the screen (tty1) to tty3; the serial console stays.
