@@ -253,6 +253,7 @@ The script configures:
 | System packages | pipewire, ffmpeg, log2ram, lgpio, python3-dev, modemmanager, fake-hwclock, etc. |
 | Hardware PWM | `dtoverlay=pwm,pin=18,func=2` in `/boot/firmware/config.txt` |
 | Hardware watchdog | Reboots the Pi automatically if the app hangs |
+| Boot screen | Only the logo (`assets/logo.png`) on black from power-on to the first photo: no rainbow (`disable_splash=1`), a Plymouth theme that draws the logo (`config/plymouth/`, same size and place as the viewer's start-up screen, which takes over from it), boot messages on tty3 instead of the screen, no Raspberry Pi logos, no cursor, no login prompt on the screen (`getty@tty1` off; SSH and Ctrl+Alt+F2 still work) |
 | journald | persistent (survives reboots), 192 MB cap; log2ram RAM raised to 300 MB to fit |
 | Raspberry Pi Connect | disabled — `rpi-connect-wayvnc` crash-loops on a kmsdrm frame; Tailscale covers remote access |
 | log2ram | Only on a **deployed** frame (`config.txt [System] deployed = True`): logs live in RAM, synced to SD card every 15 min (`log2ram-daily.timer` override) — a power cut loses at most 15 min of logs. While `deployed = False` (set-up / testing) log2ram is skipped and logs go straight to the SD card, so unplugging never loses them. Applies on the next reboot |

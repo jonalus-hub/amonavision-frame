@@ -1,0 +1,113 @@
+# AmonaVision boot splash: the logo (assets/logo.png) on black, and below it an
+# Android-style spinner: a white arc that grows and shrinks while it turns
+# clockwise (frames assets/spinner/arc-0.png .. arc-47.png). Nothing else.
+#
+# The same screen as the frame's own start-up screen (app/bootsplash.py; keep the
+# numbers in step, tests/test_boot_screen.py checks them):
+#   logo    : at most 55% of the width and 40% of the height, never enlarged, centred
+#   spinner : 6.5% of the height across, 6% of the height below the logo, centred
+#   arc     : each 1.333 s its head runs ahead until it is 280 degrees long, then
+#             its tail catches up until it is 12 degrees long (both eased); the whole
+#             turns 72 degrees further each cycle
+# The animation runs on Plymouth's clock (its boot progress time), which the viewer
+# reads too, so when the viewer takes over the screen nothing moves or jumps.
+#
+# The screen may not exist yet when this starts (the display driver loads after
+# the initramfs), so the layout is (re)computed in the refresh callback whenever
+# the screen size changes. Plymouth calls it 50 times a second.
+#
+# Installed by setup.sh (Step 3c) to /usr/share/plymouth/themes/amonavision/.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+ARC_FRAMES = 48;
+ARC_MIN = 12;
+ARC_MAX = 280;
+ARC_CYCLE = 1.333;
+ARC_SPIN = 72;
+
+logo.image = Image("logo.png");
+logo.sprite = Sprite();
+i = 0;
+while (i < ARC_FRAMES) {
+    wheel.images[i] = Image("arc-" + i + ".png");
+    i = i + 1;
+}
+wheel.sprite = Sprite();
+wheel.ready = 0;
+wheel.time = 0;
+placed.width = -1;
+placed.height = -1;
+
+fun place() {
+    width = Window.GetWidth();
+    height = Window.GetHeight();
+    if (width > 0 && height > 0 && (width != global.placed.width || height != global.placed.height)) {
+        global.placed.width = width;
+        global.placed.height = height;
+        scale = Math.Min(width * 0.55 / global.logo.image.GetWidth(),
+                         height * 0.40 / global.logo.image.GetHeight());
+        if (scale > 1) {
+            scale = 1;
+        }
+        logo_w = Math.Int(global.logo.image.GetWidth() * scale);
+        logo_h = Math.Int(global.logo.image.GetHeight() * scale);
+        logo_y = Math.Int((height - logo_h) / 2);
+        global.logo.sprite.SetImage(global.logo.image.Scale(logo_w, logo_h));
+        global.logo.sprite.SetX(Window.GetX() + Math.Int((width - logo_w) / 2));
+        global.logo.sprite.SetY(Window.GetY() + logo_y);
+
+        d = Math.Int(height * 0.065);
+        k = 0;
+        while (k < global.ARC_FRAMES) {
+            global.wheel.frames[k] = global.wheel.images[k].Scale(d, d);
+            k = k + 1;
+        }
+        global.wheel.cx = Window.GetX() + width / 2;
+        global.wheel.cy = Window.GetY() + logo_y + logo_h + Math.Int(height * 0.06) + d / 2;
+        global.wheel.ready = 1;
+    }
+}
+
+# Plymouth's own clock (seconds since it started), about 30 times a second
+fun on_progress(duration, progress) {
+    global.wheel.time = duration;
+}
+
+fun refresh() {
+    place();
+    global.wheel.time = global.wheel.time + 0.02;     # between two progress ticks
+    if (global.wheel.ready) {
+        span = global.ARC_MAX - global.ARC_MIN;
+        n = Math.Int(global.wheel.time / global.ARC_CYCLE);
+        p = global.wheel.time / global.ARC_CYCLE - n;
+        if (p < 0.5) {
+            e = (1 - Math.Cos(Math.Pi * p * 2)) / 2;
+            sweep = global.ARC_MIN + span * e;
+            tail = n * span;
+        } else {
+            e = (1 - Math.Cos(Math.Pi * (p * 2 - 1))) / 2;
+            sweep = global.ARC_MAX - span * e;
+            tail = n * span + span * e;
+        }
+        frame = Math.Int((sweep - global.ARC_MIN) / span * (global.ARC_FRAMES - 1) + 0.5);
+        if (p >= 0.5) {
+            # frames come in steps: keep the head still, the (fast) tail takes the rounding
+            tail = tail + sweep - (global.ARC_MIN + span * frame / (global.ARC_FRAMES - 1));
+        }
+        angle = tail + (n + p) * global.ARC_SPIN;
+        angle = angle - Math.Int(angle / 360) * 360;
+        # Image.Rotate turns clockwise for a positive angle (checked on AmonaVision3)
+        turned = global.wheel.frames[frame].Rotate(angle * Math.Pi / 180);
+        global.wheel.sprite.SetImage(turned);
+        global.wheel.sprite.SetX(Math.Int(global.wheel.cx - turned.GetWidth() / 2));
+        global.wheel.sprite.SetY(Math.Int(global.wheel.cy - turned.GetHeight() / 2));
+    }
+}
+
+Plymouth.SetBootProgressFunction(on_progress);
+Plymouth.SetRefreshFunction(refresh);
+refresh();
+
+# Nothing else: a script theme draws no messages, prompts or progress unless told to.

@@ -1,0 +1,10 @@
+[Unit]
+Description=Let the boot splash (Plymouth) hand the screen to the AmonaVision viewer
+
+[Service]
+Type=oneshot
+User=root
+# deactivate: Plymouth stops drawing and lets go of the display, leaving its last
+# frame (logo + wheel) up until the viewer draws the same over it. It returns once
+# done; deleting the flag tells the viewer to go ahead. No Plymouth: nothing to do.
+ExecStart=/bin/sh -c 'plymouth --ping 2>/dev/null && plymouth deactivate; rm -f /run/amonavision/release-splash'

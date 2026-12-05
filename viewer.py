@@ -19,6 +19,7 @@ import configparser
 os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = "hide"
 import pygame
 from app import scoring as scoring_engine
+from app import bootsplash
 from app import hal
 from app.hal.layout import compute_layout
 from app.video import (DisplayHandoff, DrmTarget, FfpyplayerBackend, Heartbeat, MpvBackend,
@@ -363,17 +364,24 @@ class ViewerApp:
         # CPU-heavy video frame decode+blit on Pi 4. pre_init must come before
         # pygame.init(), which opens the mixer itself — any later init() is a no-op.
         pygame.mixer.pre_init(**HW.audio.mixer_params())
-        pygame.init()
-        try:
-            pygame.display.init()
-        except pygame.error as e:
-            raise RuntimeError(f"Display init failed (SDL_VIDEODRIVER={os.environ.get('SDL_VIDEODRIVER','unset')}): {e}") from e
+        # Audio before the display: at boot the splash keeps its wheel turning until
+        # the viewer is about to draw, so open everything else first.
         try:
             pygame.mixer.init(**HW.audio.mixer_params())
             self._audio_available = True
         except pygame.error as e:
             logger.warning("Audio init failed: %s. Running without audio.", e)
             self._audio_available = False
+        # At boot Plymouth (logo + spinner) still owns the screen: have it let go now,
+        # right before the viewer opens the display, and carry on its animation from
+        # where it is (app/bootsplash.py)
+        self._wheel_t0 = bootsplash.splash_clock_origin()
+        bootsplash.release_boot_splash()
+        pygame.init()
+        try:
+            pygame.display.init()
+        except pygame.error as e:
+            raise RuntimeError(f"Display init failed (SDL_VIDEODRIVER={os.environ.get('SDL_VIDEODRIVER','unset')}): {e}") from e
 
         # Display set up from config.txt.
         # In kmsdrm fullscreen mode, let SDL use the display's native EDID resolution
@@ -405,20 +413,20 @@ class ViewerApp:
         # Show splash immediately — before DB/GPIO init runs
         self.bg_color = (0, 0, 0)
         self.send_status = None
-        self._spinner_angle = 0.0
         self._splash_start = time.time()
         self._icons = {}
         self._logo_surf = self._load_logo()
-        self._load_icons()
+        self._wheel_surf = self._load_wheel()
         self.state = "SPLASH"  # transitions once ready
-        self.screen.fill(self.bg_color)
-        self._draw_splash()
-        pygame.display.flip()
+        self._splash_tick()
+        self._load_icons()
 
         self.db = DatabaseManager(DB_PATH)
+        self._splash_tick()
 
         # RAM prefetch cache
         self.cache = PrefetchCache(MEDIA_DIR)
+        self._splash_tick()
 
         # --- Idle-render optimization ---
         # We only redraw/flip when something actually changed, instead of blitting
@@ -538,21 +546,45 @@ class ViewerApp:
         self._gpio_queue = queue.Queue()  # Thread-safe queue for GPIO → main-thread events
         if GPIO_AVAILABLE:
             self.setup_gpio_buttons()
+        self._splash_tick()
 
     def _load_logo(self) -> pygame.Surface | None:
+        """assets/logo.png at the start-up size and place (app/bootsplash.py), the same
+        as the boot splash draws it, so the hand-over doesn't move it."""
         logo_path = PROJECT_ROOT / "assets" / "logo.png"
         if not logo_path.exists():
             return None
         try:
             img = pygame.image.load(str(logo_path)).convert_alpha()
-            max_w = int(self.w * 0.55)
-            max_h = int(self.h * 0.40)
-            scale = min(max_w / img.get_width(), max_h / img.get_height(), 1.0)
-            new_size = (int(img.get_width() * scale), int(img.get_height() * scale))
-            return pygame.transform.smoothscale(img, new_size)
+            x, y, w, h = bootsplash.logo_box(self.w, self.h, img.get_width(), img.get_height())
+            self._logo_pos = (x, y)
+            return pygame.transform.smoothscale(img, (w, h))
         except Exception as e:
             logger.warning("Could not load logo.png: %s", e)
             return None
+
+    def _load_wheel(self) -> list[pygame.Surface] | None:
+        """The spinner's frames (assets/spinner/arc-*.png) at the start-up size
+        (app/bootsplash.py); None if any is missing."""
+        folder = PROJECT_ROOT / "assets" / "spinner"
+        if self._logo_surf is None:
+            return None
+        try:
+            cx, cy, d = bootsplash.wheel_box(self.w, self.h, self._logo_surf.get_height())
+            self._wheel_centre = (cx, cy)
+            return [pygame.transform.smoothscale(pygame.image.load(str(folder / f"arc-{i}.png")).convert_alpha(), (d, d))
+                    for i in range(bootsplash.ARC_FRAMES)]
+        except Exception as e:
+            logger.warning("Could not load the spinner (assets/spinner/): %s", e)
+            return None
+
+    def _splash_tick(self):
+        """Redraw the start-up screen now (the wheel keeps turning while __init__ works)."""
+        if self.state != "SPLASH":
+            return
+        self.screen.fill(self.bg_color)
+        self._draw_splash()
+        pygame.display.flip()
 
     def _load_icons(self):
         icons_dir = PROJECT_ROOT / "assets" / "icons"
@@ -566,24 +598,15 @@ class ViewerApp:
         logger.info("Icons loaded: %s", list(self._icons.keys()))
 
     def _draw_splash(self):
-        ui = self._ui
-        cx, cy = self.w // 2, self.h // 2
-
+        """Start-up screen: the logo, centred on black, and the spinner below it (an
+        arc growing and shrinking as it turns clockwise); nothing else. The same as
+        the boot splash, in the same place, at the same point of the animation."""
         if self._logo_surf:
-            logo_rect = self._logo_surf.get_rect(center=(cx, cy - ui.splash_logo_offset_y))
-            self.screen.blit(self._logo_surf, logo_rect)
-            spinner_cy = logo_rect.bottom + ui.splash_spinner_gap
-        else:
-            font = self._get_font(ui.splash_text_font)
-            txt = font.render("AmonaVision", True, (220, 220, 220))
-            self.screen.blit(txt, txt.get_rect(center=(cx, cy - ui.splash_text_offset_y)))
-            spinner_cy = cy + ui.splash_spinner_offset_y
-
-        r = ui.spinner_radius
-        arc_rect = pygame.Rect(cx - r, spinner_cy - r, r * 2, r * 2)
-        a = math.radians(self._spinner_angle)
-        pygame.draw.arc(self.screen, (200, 200, 200), arc_rect, a, a + math.radians(290), ui.spinner_width)
-        self._spinner_angle = (self._spinner_angle + 6) % 360
+            self.screen.blit(self._logo_surf, self._logo_pos)
+        if self._wheel_surf:
+            frame, angle = bootsplash.arc_state(time.monotonic() - self._wheel_t0)
+            arc = pygame.transform.rotozoom(self._wheel_surf[frame], -angle, 1.0)   # negative = clockwise
+            self.screen.blit(arc, arc.get_rect(center=self._wheel_centre))
 
     def setup_gpio_buttons(self):
         """Set up the physical buttons through the HAL (gpiozero on rpi4)."""

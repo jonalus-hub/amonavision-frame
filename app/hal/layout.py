@@ -20,14 +20,6 @@ REFERENCE_SIZE = (1024, 600)
 @dataclass(frozen=True)
 class Layout:
     scale: float
-    # Splash: logo centre above the middle, spinner below it
-    splash_logo_offset_y: int = 55
-    splash_spinner_gap: int = 55
-    splash_text_font: int = 80        # text instead of the logo
-    splash_text_offset_y: int = 40
-    splash_spinner_offset_y: int = 40
-    spinner_radius: int = 30
-    spinner_width: int = 4
     # Recording indicator: pulsing red disc + dark halo
     rec_radius_base: int = 55
     rec_radius_pulse: int = 20
@@ -102,14 +94,11 @@ def overflows(layout: Layout, width: int, height: int) -> list[str]:
         if left < 0 or top < 0 or right > width or bottom > height:
             problems.append(f"{name}: ({left:.0f},{top:.0f})-({right:.0f},{bottom:.0f}) outside {width}x{height}")
 
-    # Splash: logo at most 40% of the height, centred splash_logo_offset_y above
-    # the middle, spinner splash_spinner_gap below the logo.
-    logo_h = int(height * 0.40)
-    logo_bottom = cy - L.splash_logo_offset_y + logo_h / 2
-    check("splash logo", cx - width * 0.55 / 2, cy - L.splash_logo_offset_y - logo_h / 2,
-          cx + width * 0.55 / 2, logo_bottom)
-    check("splash spinner", cx - L.spinner_radius, logo_bottom + L.splash_spinner_gap - L.spinner_radius,
-          cx + L.spinner_radius, logo_bottom + L.splash_spinner_gap + L.spinner_radius)
+    # Splash: the logo (at most 55% of the width and 40% of the height, centred) and
+    # the wheel below it (app/bootsplash.py)
+    check("splash logo", cx - width * 0.55 / 2, cy - height * 0.40 / 2, cx + width * 0.55 / 2, cy + height * 0.40 / 2)
+    wheel_bottom = cy + height * 0.40 / 2 + height * (0.06 + 0.065)
+    check("splash wheel", cx - height * 0.065 / 2, wheel_bottom - height * 0.065, cx + height * 0.065 / 2, wheel_bottom)
     r = L.rec_radius_base + L.rec_radius_pulse + L.rec_halo
     check("recording indicator", cx - r, cy - r, cx + r, cy + r)
     s = L.send_status_size / 2

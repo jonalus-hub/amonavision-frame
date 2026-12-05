@@ -319,24 +319,61 @@ fi
 grep -qF "cgroup_enable=memory" "$CMDLINE" || sed -i 's/$/ cgroup_enable=memory cgroup_memory=1/' "$CMDLINE"
 ok "cmdline.txt: USB autosuspend + blanking off, touchscreen HID ignored, HDMI forced on with panel EDID, memory cgroup enabled."
 
-# ── Step 3c: branded boot splash (Plymouth) ───────────────────────────────────
-# cmdline.txt already carries "quiet splash", so Plymouth's "pix" theme runs at
-# boot regardless — this just swaps its image for ours. The theme's script
-# (pix.script) reads the image's own dimensions and letterboxes/centers it
-# against a black canvas automatically, so any size PNG works. Plymouth runs
-# from the initramfs, so the new image only shows once the initramfs is
-# rebuilt — Step 3d does that.
-step "Installing branded boot splash..."
-PLY_SPLASH=/usr/share/plymouth/themes/pix/splash.png
-if [[ -f "$APP_DIR/assets/logo.png" ]] && [[ -d "$(dirname "$PLY_SPLASH")" ]]; then
-    if [[ -f "$PLY_SPLASH" ]] && [[ ! -f "${PLY_SPLASH}.orig" ]]; then
-        cp "$PLY_SPLASH" "${PLY_SPLASH}.orig"  # keep the stock raspberry logo, once
-    fi
-    cp "$APP_DIR/assets/logo.png" "$PLY_SPLASH"
-    ok "Boot splash (Plymouth pix theme) set to AmonaVision logo."
-else
-    warn "assets/logo.png or the pix Plymouth theme not found — boot splash left as-is."
+# ── Step 3c: boot screen — the logo and nothing else ──────────────────────────
+# From power-on to the first photo the screen shows only the AmonaVision logo
+# (assets/logo.png) on black:
+#   - no rainbow square from the firmware (disable_splash=1);
+#   - Plymouth with the "amonavision" theme (config/plymouth/) draws the logo
+#     and a wheel turning below it as soon as the display driver is up — same
+#     size and place as the viewer's start-up screen (app/bootsplash.py), which
+#     takes over from it (the viewer asks Plymouth to let go right before it
+#     opens the display: amonavision-splash-release.path;
+#     Plymouth only quits once the viewer is up, keeping the screen as it is:
+#     plymouth-quit-amonavision.conf, quit --retain-splash);
+#   - the kernel's and systemd's boot messages go to tty3, not the screen
+#     (console=tty3, quiet, loglevel=3, *.show_status=false, udev.log_level=3),
+#     no Raspberry Pi logos (logo.nologo), no text cursor
+#     (vt.global_cursor_default=0);
+#   - no login prompt on the screen (getty@tty1 off; SSH/Tailscale and the
+#     other consoles, Ctrl+Alt+F2, still work).
+# Plymouth runs from the initramfs, which Step 3d rebuilds.
+step "Boot screen: the AmonaVision logo only..."
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends plymouth \
+    || warn "plymouth could not be installed — the boot shows a black screen instead of the logo."
+if command -v plymouth-set-default-theme >/dev/null; then
+    PLY_THEME_DIR=/usr/share/plymouth/themes/amonavision
+    install -d "$PLY_THEME_DIR"
+    install -m 0644 "$SCRIPT_DIR/config/plymouth/amonavision.plymouth" \
+        "$SCRIPT_DIR/config/plymouth/amonavision.script" "$PLY_THEME_DIR/"
+    install -m 0644 "$APP_DIR/assets/logo.png" "$PLY_THEME_DIR/logo.png"
+    rm -f "$PLY_THEME_DIR/spinner.png" "$PLY_THEME_DIR"/arc-*.png
+    install -m 0644 "$APP_DIR"/assets/spinner/arc-*.png "$PLY_THEME_DIR/"
+    plymouth-set-default-theme amonavision
+    install -D -m 0644 "$SCRIPT_DIR/config/plymouth/plymouth-quit-amonavision.conf" \
+        /etc/systemd/system/plymouth-quit.service.d/amonavision.conf
+    install_unit amonavision-splash-release.service
+    install_unit amonavision-splash-release.path
+    systemctl daemon-reload
+    systemctl enable amonavision-splash-release.path
 fi
+grep -qxF "disable_splash=1" "$CONFIG" || printf '\n[all]\ndisable_splash=1\n' >> "$CONFIG"
+# The kernel console moves off the screen (tty1) to tty3; the serial console stays.
+if grep -qE '(^| )console=tty1( |$)' "$CMDLINE"; then
+    [[ -e "$CMDLINE_BAK" ]] || cp -p "$CMDLINE" "$CMDLINE_BAK"
+    sed -i -E 's/(^| )console=tty1( |$)/\1console=tty3\2/' "$CMDLINE"
+fi
+for flag in quiet splash plymouth.ignore-serial-consoles logo.nologo; do
+    grep -qE "(^| )${flag//./\\.}( |\$)" "$CMDLINE" || sed -i "s/\$/ ${flag}/" "$CMDLINE"
+done
+pin_cmdline "loglevel=" "loglevel=3"
+pin_cmdline "vt.global_cursor_default=" "vt.global_cursor_default=0"
+pin_cmdline "systemd.show_status=" "systemd.show_status=false"
+pin_cmdline "rd.systemd.show_status=" "rd.systemd.show_status=false"
+pin_cmdline "udev.log_level=" "udev.log_level=3"
+pin_cmdline "rd.udev.log_level=" "rd.udev.log_level=3"
+systemctl disable getty@tty1.service 2>/dev/null || true
+NEED_INITRAMFS=1
+ok "Boot screen: logo only (Plymouth theme amonavision; boot text on tty3; no login prompt on screen)."
 
 # ── Step 3d: panel EDID in the initramfs ──────────────────────────────────────
 # vc4 is loaded from the initramfs, before the root filesystem is mounted, so
@@ -349,10 +386,16 @@ if [[ "$PANEL_RESET" == "1" ]]; then
     step "Installing the panel EDID into the initramfs..."
     install -D -m 0644 "$SCRIPT_DIR/config/edid/amona.bin" /lib/firmware/edid/amona.bin
     install -D -m 0755 "$SCRIPT_DIR/config/initramfs-tools/hooks/amona-edid" /etc/initramfs-tools/hooks/amona-edid
-    update-initramfs -u -k all
-    ok "Panel EDID installed and baked into the initramfs (kept on every kernel update)."
+    NEED_INITRAMFS=1
+    ok "Panel EDID installed (the hook adds it to the initramfs on every kernel update)."
 else
     ok "Standard panel (panel_reset=0) — no forced EDID baked into the initramfs."
+fi
+# One rebuild for both: the boot splash theme (Step 3c) and the EDID.
+if [[ "${NEED_INITRAMFS:-0}" == "1" ]]; then
+    step "Rebuilding the initramfs (boot splash, panel EDID)..."
+    update-initramfs -u -k all
+    ok "initramfs rebuilt."
 fi
 
 # ── Step 4: PWM fan overlay ───────────────────────────────────────────────────

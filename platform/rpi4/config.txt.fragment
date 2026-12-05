@@ -16,3 +16,6 @@ dtoverlay=pwm,pin=18,func=2
 
 # Hardware watchdog (bcm2835-wdt), fed by systemd — see system.conf.fragment
 dtparam=watchdog=on
+
+# Boot screen: no rainbow square from the firmware (setup.sh Step 3c)
+disable_splash=1

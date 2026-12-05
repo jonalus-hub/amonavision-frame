@@ -36,6 +36,9 @@ time.time = lambda: FIXED
 import pygame  # noqa: E402
 import viewer  # noqa: E402
 
+# The start-up spinner moves with the clock: pin it at its first frame for stable hashes
+viewer.bootsplash.arc_state = lambda seconds: (0, 0.0)
+
 viewer.SETTINGS.update(fullscreen=False, window_width=W, window_height=H)
 viewer.DB_PATH = Path(tempfile.mkdtemp()) / "render.db"
 
@@ -79,14 +82,13 @@ def reset():
     app._last_input_time = 0.0
     app._current_played = False
     app._brightness = 100
-    app._spinner_angle = 0.0
     app.is_recording = False
 
 
 def shot(name, setup):
     reset()
     icons = dict(app._icons)
-    logo = app._logo_surf
+    logo, wheel = app._logo_surf, getattr(app, "_wheel_surf", None)
     setup()
     app.draw()
     raw = pygame.image.tobytes(app.screen, "RGB")
@@ -96,6 +98,7 @@ def shot(name, setup):
     app._icons = icons
     app._icon_cache.clear()
     app._logo_surf = logo
+    app._wheel_surf = wheel
 
 
 def s_splash():
@@ -105,6 +108,7 @@ def s_splash():
 def s_splash_nologo():
     app.state = "SPLASH"
     app._logo_surf = None
+    app._wheel_surf = None          # no logo file: the viewer loads no wheel either
 
 
 def s_idle_text():
