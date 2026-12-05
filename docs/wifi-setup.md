@@ -38,7 +38,9 @@ down is no reason to open the hotspot.
    doesn't, open `http://10.42.0.1/`.
 3. Choose the Wi-Fi network, type its password, **Save and connect**. The hotspot
    goes away while the frame tries:
-   - it joins → back to the slideshow, done;
+   - it joins → back to the slideshow, with "Connected to <network>" on the
+     screen for a few seconds (also when set-up is left another way: the
+     network it is on, or "Not connected to any Wi-Fi");
    - wrong password / out of range → that network is forgotten again, and the
      hotspot comes back within a minute with the **same** password. Join it
      again; the page shows the error.

@@ -68,6 +68,10 @@ class Daemon:
         self.reason: str | None = None
         self.ssid: str | None = None
         self.channel: int | None = None
+        # Where the frame ended up the last time it left set-up (shown on its screen:
+        # "Connected to <network>"), and the mode last written, to notice that moment
+        self.back: dict | None = None
+        self._written_mode: str | None = None
         self.password: str | None = None
         self.scan: list = []
         self.offline_since: float | None = None
@@ -103,6 +107,12 @@ class Daemon:
 
     def write_state(self) -> None:
         in_setup = self.mode != "normal"
+        if not in_setup and self._written_mode not in (None, "normal"):
+            online = self.net.online()
+            self.back = {"online": online, "ssid": self.net.current_ssid() if online else None,
+                         "at": int(self.wall())}
+            log.info("left set-up: %s", f"on {self.back['ssid'] or 'a network'}" if online else "no network")
+        self._written_mode = self.mode
         state = {
             "mode": self.mode, "reason": self.reason,
             "ssid": self.ssid if in_setup else None,
@@ -110,6 +120,7 @@ class Daemon:
             "ip": HOTSPOT_IP, "url": HOTSPOT_URL,
             "scan": self.scan, "saved": [n["ssid"] for n in self.net.saved_wifi()] if in_setup else [],
             "last_result": self.last_result,
+            "back": self.back,
             "tailscale": {**self.tailscale, "pending": self.pending_path.exists(),
                           "error": self.tailscale_error},
             "updated": int(self.wall()),

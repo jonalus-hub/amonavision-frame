@@ -34,7 +34,7 @@ def qr_surface(payload: str, size: int) -> pygame.Surface | None:
         return _cache[key]
     qr = segno.make(payload, error="m")
     matrix = [list(row) for row in qr.matrix]
-    quiet = 2
+    quiet = 4                             # the QR spec's quiet zone; the card around it is dark
     n = len(matrix) + 2 * quiet
     module = max(1, size // n)
     surf = pygame.Surface((n * module, n * module))
@@ -96,7 +96,8 @@ def draw_full(screen: pygame.Surface, state: dict, font) -> None:
         lines.append(surf)
     total = sum(s.get_height() for s in lines) + (len(lines) - 1) * int(h * 0.02)
     _blit_lines(screen, lines, text_x, max(pad, (h - total) // 2), int(h * 0.02))
-    foot = small.render("Hold ◀ and ▶ for 10 s to leave set-up", True, MUTE)
+    # (the frame's default font has no arrow glyphs: they came out as boxes)
+    foot = small.render("Hold previous + next for 10 s to leave set-up", True, MUTE)
     screen.blit(foot, (pad, h - pad // 2 - foot.get_height()))
 
 

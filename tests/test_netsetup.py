@@ -164,6 +164,16 @@ def test_hotspot_gets_the_channel_it_is_given():
     assert "802-11-wireless.channel" not in next(c for c in r.calls if c[:3] == ["nmcli", "connection", "add"])
 
 
+def test_current_ssid_is_the_wifi_in_use_not_the_hotspot():
+    act = "nmcli -t -f NAME,TYPE,DEVICE connection show --active"
+    r = FakeRunner({act: (0, f"{HOTSPOT_CON}:802-11-wireless:wlan0\n", "")})
+    assert Net(r).current_ssid() is None
+    r = FakeRunner({act: (0, "tailscale0:tun:tailscale0\namonavision-wifi-Pixel_6581-b138ca:802-11-wireless:wlan0\n", ""),
+                    "nmcli -g 802-11-wireless.ssid connection show amonavision-wifi-Pixel_6581": (0, "Pixel_6581\n", "")})
+    assert Net(r).current_ssid() == "Pixel_6581"
+    assert Net(FakeRunner({act: (0, "eth0-physical:802-3-ethernet:eth0\n", "")})).current_ssid() is None
+
+
 def test_online_ignores_the_hotspot_and_loopback():
     act = "nmcli -t -f NAME,TYPE,DEVICE connection show --active"
     assert not Net(FakeRunner({act: (0, f"{HOTSPOT_CON}:802-11-wireless:wlan0\nlo:loopback:lo\n", "")})).online()
@@ -226,7 +236,11 @@ class FakeNet:
         self.saved = [{"name": "wifi-home", "ssid": "Casa"}]
         self.connect_ok = True
         self.connect_any_ok = False
+        self.current = "Casa"                       # the Wi-Fi the frame is on when online
         self.log = []
+
+    def current_ssid(self):
+        return self.current if self.online() else None
 
     def online(self):
         return self.up and not self.hotspot
@@ -270,6 +284,7 @@ class FakeNet:
         self.log.append(("connect", name, wait))
         if self.connect_ok:
             self.up = True
+            self.current = name.removeprefix("con-")
         return self.connect_ok
 
     def connect_any(self, wait):
@@ -366,12 +381,30 @@ def test_offline_hotspot_retries_saved_networks_every_5_min_when_nobody_is_conne
 
 
 def test_wifi_from_the_portal_joins_and_leaves_the_hotspot(d):
+    d.tick()
+    assert state()["back"] is None, "nothing to announce when the frame starts normally"
     go_offline_into_hotspot(d)
     rid = req("wifi", ssid="Nueva", password="secret123")
     d.tick()
     assert ("connect", "con-Nueva", CONNECT_WAIT) in d.fnet.log
     assert state()["mode"] == "normal"
     assert common.read_result(rid)["code"] == "connected"
+    # what the frame's screen announces ("Connected to Nueva")
+    assert state()["back"] | {"at": 0} == {"online": True, "ssid": "Nueva", "at": 0}
+    back = state()["back"]
+    d.t[0] += 60
+    d.tick()
+    assert state()["back"] == back, "only the moment set-up ends, not every tick"
+
+
+def test_leaving_set_up_with_no_network_says_so(d):
+    req("enter_setup")
+    d.tick()
+    d.fnet.up = False                                # the router went away meanwhile
+    req("exit_setup")
+    d.tick()
+    assert state()["mode"] == "normal" and state()["back"]["online"] is False
+    assert state()["back"]["ssid"] is None
 
 
 def test_wrong_wifi_password_is_forgotten_and_the_hotspot_returns(d):

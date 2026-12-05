@@ -157,6 +157,15 @@ class Net:
             nets.append({"name": f[0], "ssid": ssid.strip() if rc2 == 0 else ""})
         return nets
 
+    def current_ssid(self) -> str | None:
+        """The Wi-Fi network the frame is on (not its own hotspot), or None."""
+        for c in self.active_connections():
+            if c["type"] == "802-11-wireless" and c["name"] != HOTSPOT_CON and c["device"]:
+                rc, ssid, _ = self._nmcli("-g", "802-11-wireless.ssid", "connection", "show", c["name"])
+                if rc == 0 and ssid.strip():
+                    return ssid.strip()
+        return None
+
     def add_wifi(self, ssid: str, password: str, hidden: bool = False) -> tuple[bool, str]:
         """Save a Wi-Fi network (replacing one the portal saved before for the same SSID).
 
