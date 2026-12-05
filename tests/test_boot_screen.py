@@ -71,6 +71,10 @@ def test_frame_takes_the_screen_from_the_splash_without_a_gap():
     from app.video import runtime
     dropin = (PLY / "plymouth-quit-amonavision.conf").read_text()
     assert str(runtime.SYSTEM_RUN_DIR / "viewer-heartbeat") in dropin
+    # ...and keeps the screen as it is: a plain "quit" brings back tty1's text (the boot
+    # log) and takes the display from the viewer (pageflip -22, AmonaVision3)
+    starts = [ln for ln in dropin.splitlines() if ln.startswith("ExecStart=")]
+    assert starts == ["ExecStart=", "ExecStart=-/usr/bin/plymouth quit --retain-splash"]
     wait = int(re.search(r"seq (\d+)", dropin).group(1))
     assert wait < int(re.search(r"TimeoutStartSec=(\d+)", dropin).group(1)), "the wait fits in the timeout"
 

@@ -327,7 +327,8 @@ ok "cmdline.txt: USB autosuspend + blanking off, touchscreen HID ignored, HDMI f
 #     as soon as the display driver is up — same size and place as the
 #     viewer's start-up screen, which takes over from it (amonavision.service
 #     tells Plymouth to let go of the display first: ExecStartPre deactivate;
-#     Plymouth only quits once the viewer is up: plymouth-quit-amonavision.conf);
+#     Plymouth only quits once the viewer is up, keeping the screen as it is:
+#     plymouth-quit-amonavision.conf, quit --retain-splash);
 #   - the kernel's and systemd's boot messages go to tty3, not the screen
 #     (console=tty3, quiet, loglevel=3, *.show_status=false, udev.log_level=3),
 #     no Raspberry Pi logos (logo.nologo), no text cursor
