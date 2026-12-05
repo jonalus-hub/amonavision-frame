@@ -1,5 +1,5 @@
 {
- "_source": "sha256 of every UI state rendered by tests/tools/render_states.py from backup/pre-hal-2026-10-28 (945a592), before the HAL. Font rasterisation depends on the pygame/SDL build, so the test only compares when they match. | loading_cover_badge, recording, recording_text, voice_playing re-rendered 2026-12-05 with the new icons (assets/icons)",
+ "_source": "sha256 of every UI state rendered by tests/tools/render_states.py from backup/pre-hal-2026-10-28 (945a592), before the HAL. Font rasterisation depends on the pygame/SDL build, so the test only compares when they match. | loading_cover_badge, recording, recording_text, voice_playing re-rendered 2026-12-05 with the new icons (assets/icons) | sending, sent, sent_corner, send_error_corner added 2026-12-05 (voice-reply status icons, [Overlay] send_status_corner)",
  "pygame": "2.5.8",
  "sdl": "2.32.10",
  "size": [
@@ -18,6 +18,10 @@
   "recording_noicon": "9cbb67a4590d75bfacf5872b228e4bb77e63cbc746001a763cfbdd398c5630df",
   "recording_text": "d0ae9a5cf61ab9a6244e5c834873c8659616c18b316bd1bcd7a7a92f4ba6a2cc",
   "send_error": "5c34652f7184f86dc0a154b8e99d05e6d173bf041f7d35b1c3e07711fcbdc096",
+  "send_error_corner": "c3254b62fadeb7669415283677a568ae6f3c193f1d884c40a29a3a865fb12144",
+  "sending": "889d00b6f67107acd2c0a53db6f7dbf3de39311523746443702354d66612c063",
+  "sent": "4be18dd55c42bffafedf32ad76a7bd13ca631eaba3bf6cd7a892c2dd2738d23f",
+  "sent_corner": "fd9b5104901a5703ecfe54799b607513eb9189004c62700a64f34b3488879c31",
   "splash": "d36d0db0471eb7a07c817cff8705b255b8ecfdf50f90a58a6ef38a2bec402208",
   "splash_nologo": "844ca72523bba21af74b170cd84dcd40eaef9fcdf0b6f4e7efe8b641739fc1e4",
   "voice_playing": "6a0634462c8f8111cdadec04866325987131850b3ff434040549b8dd0550629f",

@@ -148,6 +148,7 @@ CONFIG_WHITELIST = [
     ("Overlay", "pill_font_size", "int_pos", "number"),
     ("Overlay", "hide_after_seconds", "float_nonneg", "number"),
     ("Overlay", "tutorial_mode", "bool", "checkbox"),
+    ("Overlay", "send_status_corner", "bool", "checkbox"),
 ]
 
 load_dotenv(PROJECT_ROOT / ".env")

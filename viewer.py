@@ -80,6 +80,11 @@ SETUP_COMBO_SECONDS = 10.0
 # ...and the two presses must start within this many seconds of each other, so a
 # button whose release got lost (a flaky board) can't pair with a later press.
 SETUP_COMBO_PAIR_SECONDS = 3.0
+
+# Voice-reply status in the corner (config.txt [Overlay] send_status_corner):
+# its size and its distance from the screen's edges, as shares of the centred size.
+SEND_STATUS_CORNER_SCALE = 0.44
+SEND_STATUS_CORNER_MARGIN = 0.24
 # When set-up ends, "Connected to <network>" stays on screen this long; the
 # daemon's note of it is only used while it is this fresh (not a stale one at start-up)
 SETUP_CONNECTED_SECONDS = 8.0
@@ -158,6 +163,7 @@ def _parse_settings(config: configparser.ConfigParser) -> dict:
         'overlay_hide_after_seconds': config.getfloat  ('Overlay', 'hide_after_seconds', fallback=10.0),
         'overlay_pill_font_size':     config.getint    ('Overlay', 'pill_font_size',     fallback=42),
         'overlay_tutorial_mode':      config.getboolean('Overlay', 'tutorial_mode',      fallback=False),
+        'send_status_corner':         config.getboolean('Overlay', 'send_status_corner', fallback=False),
     }
 
 
@@ -556,7 +562,7 @@ class ViewerApp:
 
     def _load_icons(self):
         icons_dir = PROJECT_ROOT / "assets" / "icons"
-        for name in ("rec", "voice", "no_voice"):
+        for name in ("rec", "voice", "no_voice", "sending", "sent"):
             path = icons_dir / f"{name}.png"
             if path.exists():
                 try:
@@ -1626,10 +1632,21 @@ class ViewerApp:
         txt = font.render(timer_str, True, (255, 255, 255))
         self.screen.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
 
+    def _send_status_box(self) -> tuple[int, int, int]:
+        """(centre x, centre y, size) of the voice-reply status: in the middle of the
+        screen, or small in the bottom-left corner (config.txt [Overlay]
+        send_status_corner = True)."""
+        sz = self._ui.send_status_size
+        if not SETTINGS.get('send_status_corner', False):
+            return self.w // 2, self.h // 2, sz
+        small = max(16, round(sz * SEND_STATUS_CORNER_SCALE))
+        margin = round(sz * SEND_STATUS_CORNER_MARGIN)
+        return margin + small // 2, self.h - margin - small // 2, small
+
     def _draw_send_status(self):
-        """Red "!" in the centre for a few seconds when a voice reply failed to send.
-        "sending" / "sent" draw nothing but keep the loop redrawing until the
-        status clears."""
+        """Voice reply feedback: a paper plane while it is being sent, a green check
+        once sent and a red "!" if it failed (both for a few seconds). Where:
+        _send_status_box."""
         if self.send_status is None:
             return
 
@@ -1637,15 +1654,28 @@ class ViewerApp:
             self.send_status = None
             return
 
-        cx, cy = self.w // 2, self.h // 2
-        sz = self._ui.send_status_size
+        cx, cy, sz = self._send_status_box()
         if self.send_status == "error":
+            inset = max(1, round(self._ui.send_status_inset * sz / self._ui.send_status_size))
             bg = pygame.Surface((sz, sz), pygame.SRCALPHA)
-            pygame.draw.circle(bg, (180, 0, 0, 200), (sz // 2, sz // 2), sz // 2 - self._ui.send_status_inset)
+            pygame.draw.circle(bg, (180, 0, 0, 200), (sz // 2, sz // 2), sz // 2 - inset)
             self.screen.blit(bg, (cx - sz // 2, cy - sz // 2))
-            font = self._get_font(self._ui.send_status_font)
+            font = self._get_font(max(8, round(self._ui.send_status_font * sz / self._ui.send_status_size)))
             txt = font.render("!", True, (255, 255, 255))
             self.screen.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
+        elif self.send_status == "sending":
+            icon = self._scaled_icon('sending', max(8, round(sz * 0.56)))
+            if icon:
+                bg = pygame.Surface((sz, sz), pygame.SRCALPHA)
+                pygame.draw.circle(bg, (0, 0, 0, 170), (sz // 2, sz // 2), sz // 2)
+                self.screen.blit(bg, (cx - sz // 2, cy - sz // 2))
+                icon.set_alpha(int(150 + 105 * abs(math.sin(time.time() * 3.0))))   # breathing: still busy
+                self.screen.blit(icon, (cx - icon.get_width() // 2, cy - icon.get_height() // 2))
+                icon.set_alpha(None)
+        elif self.send_status == "sent":
+            icon = self._scaled_icon('sent', sz)          # the green disc with its check
+            if icon:
+                self.screen.blit(icon, (cx - sz // 2, cy - sz // 2))
 
     def _draw_no_voice_badge(self):
         """Centered mute icon shown for 5 s after pressing play with no voice note."""

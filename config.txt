@@ -29,6 +29,10 @@ slideshow_interval = 10.0
 #                        someone still learning the buttons). Toggle it from
 #                        the web dashboard; not meant to be left on for
 #                        normal day-to-day use.
+# send_status_corner  → where a voice reply shows how its sending went (a paper
+#                        plane while sending, then a green check, or a red "!"
+#                        if it failed): False → big, in the middle of the
+#                        screen; True → small, in the bottom-left corner
 enabled = True
 panel_width_mm = 230
 button_offset_cm = 1.0
@@ -36,6 +40,7 @@ bottom_margin_px = 48
 hide_after_seconds = 10.0
 pill_font_size = 42
 tutorial_mode = False
+send_status_corner = False
 
 [GPIO]
 # GPIO (BCM) pins of the physical buttons
