@@ -51,12 +51,45 @@ install_unit() {   # $1 = unit filename (lives in $SCRIPT_DIR)
         "$SCRIPT_DIR/$1" > "/etc/systemd/system/$1"
 }
 
+# ── Board detection ───────────────────────────────────────────────────────────
+# AmonaVision was born on the Raspberry Pi 4, and much of the provisioning below
+# is Pi-specific: it edits /boot/firmware/config.txt + cmdline.txt, adds Pi
+# device-tree overlays, bakes a panel EDID into the initramfs and disables
+# Raspberry Pi Connect. None of that exists on other single-board computers
+# (Radxa, other Allwinner/Rockchip boards, …), whose boot settings live
+# elsewhere (U-Boot/extlinux, armbianEnv.txt). Detect the board once here and
+# gate every Pi-only step behind `is_rpi`; the board-agnostic steps (packages,
+# venv, PipeWire, services, Samba, Tailscale, health checks, dashboard, Wi-Fi
+# hotspot) run on every board.
+BOARD_MODEL=""
+[[ -r /proc/device-tree/model ]] && BOARD_MODEL="$(tr -d '\0' < /proc/device-tree/model)"
+BOARD_COMPAT=""
+[[ -r /proc/device-tree/compatible ]] && BOARD_COMPAT="$(tr '\0' ' ' < /proc/device-tree/compatible)"
+if [[ "$BOARD_MODEL" == Raspberry\ Pi* ]] || [[ -f /boot/firmware/config.txt ]]; then
+    PLATFORM=rpi;     IS_RPI=1; BOARD_ID=rpi
+elif [[ "$BOARD_MODEL" == *[Rr]adxa* ]] || [[ "$BOARD_COMPAT" == *radxa,* ]]; then
+    PLATFORM=radxa;   IS_RPI=0
+    case "$BOARD_COMPAT" in
+        *radxa,cubie-a7z*) BOARD_ID=radxa-cubie-a7z ;;
+        *radxa,zero3*)     BOARD_ID=radxa-zero3 ;;
+        *)                 BOARD_ID=radxa ;;
+    esac
+else
+    PLATFORM=generic; IS_RPI=0; BOARD_ID=generic
+fi
+# Only the Raspberry Pi + LCDwiki panel needs the forced-mode / signal-rescue
+# hand-holding; on any other board default it off (a real display profile may
+# still turn it back on via the HAL in Step 1c).
+[[ "$IS_RPI" == 1 ]] || PANEL_RESET=0
+is_rpi() { [[ "${IS_RPI:-0}" == "1" ]]; }
+
 # ── Logging — mirror all output to setup.log ──────────────────────────────────
 mkdir -p "$APP_DIR"
 exec > >(tee -a "$LOG") 2>&1
 echo ""
 echo "================================================================"
 echo " AmonaVision setup — $(date)"
+echo " Board: ${BOARD_MODEL:-unknown}  (platform=$PLATFORM, id=$BOARD_ID, rpi=$IS_RPI)"
 echo " Log: $LOG"
 echo "================================================================"
 
@@ -77,22 +110,30 @@ hdr "PRE-FLIGHT"
 # the Pi loses Wi-Fi on the next reboot. So: (1) let any in-progress cloud-init
 # run finish, (2) only disable it once a persistent Wi-Fi profile exists.
 step "Disabling cloud-init (safely)..."
-if command -v cloud-init &>/dev/null; then
-    cloud-init status --wait 2>/dev/null || true
-fi
-NM_WIFI_PROFILE=""
-if compgen -G "/etc/NetworkManager/system-connections/*.nmconnection" >/dev/null; then
-    NM_WIFI_PROFILE=$(grep -lFx "type=wifi" /etc/NetworkManager/system-connections/*.nmconnection 2>/dev/null | head -1 || true)
-fi
-if [[ -n "$NM_WIFI_PROFILE" ]] || ! command -v cloud-init &>/dev/null || ip -o link show | grep -qE ' eth[0-9]+:'; then
-    touch /etc/cloud/cloud-init.disabled
-    systemctl disable cloud-init cloud-init-local cloud-config cloud-final 2>/dev/null || true
-    ok "cloud-init disabled — boot delay and WiFi conflicts eliminated."
+# Only present on images that ship cloud-init (Raspberry Pi OS via the Imager).
+# A minimal Debian/Radxa image has no cloud-init and no /etc/cloud — there is
+# nothing to disable, and touching /etc/cloud/cloud-init.disabled would fail.
+if ! command -v cloud-init &>/dev/null && [[ ! -d /etc/cloud ]]; then
+    ok "cloud-init not installed — nothing to disable."
 else
-    warn "cloud-init NOT disabled: no persistent Wi-Fi profile found and no wired"
-    warn "fallback detected. Disabling now could leave the Pi with no network."
-    warn "Fix: connect Ethernet, or run 'sudo nmcli device wifi connect <SSID> password <PSK>'"
-    warn "     to create a persistent profile, then re-run setup.sh."
+    if command -v cloud-init &>/dev/null; then
+        cloud-init status --wait 2>/dev/null || true
+    fi
+    NM_WIFI_PROFILE=""
+    if compgen -G "/etc/NetworkManager/system-connections/*.nmconnection" >/dev/null; then
+        NM_WIFI_PROFILE=$(grep -lFx "type=wifi" /etc/NetworkManager/system-connections/*.nmconnection 2>/dev/null | head -1 || true)
+    fi
+    if [[ -n "$NM_WIFI_PROFILE" ]] || ! command -v cloud-init &>/dev/null || ip -o link show | grep -qE ' eth[0-9]+:'; then
+        mkdir -p /etc/cloud
+        touch /etc/cloud/cloud-init.disabled
+        systemctl disable cloud-init cloud-init-local cloud-config cloud-final 2>/dev/null || true
+        ok "cloud-init disabled — boot delay and WiFi conflicts eliminated."
+    else
+        warn "cloud-init NOT disabled: no persistent Wi-Fi profile found and no wired"
+        warn "fallback detected. Disabling now could leave the Pi with no network."
+        warn "Fix: connect Ethernet, or run 'sudo nmcli device wifi connect <SSID> password <PSK>'"
+        warn "     to create a persistent profile, then re-run setup.sh."
+    fi
 fi
 
 # ── Step 1: Wait for internet ─────────────────────────────────────────────────
@@ -136,10 +177,17 @@ if [[ -f "$APP_DIR/.env" ]]; then
 fi
 
 # ── Step 2: Backup boot config ────────────────────────────────────────────────
+# config.txt only exists on the Raspberry Pi firmware; other boards keep their
+# boot settings elsewhere (U-Boot/extlinux). Keep CONFIG defined either way so
+# later references never trip `set -u`, but only back it up on a Pi.
 CONFIG=/boot/firmware/config.txt
-BACKUP="${CONFIG}.bak.$(date +%Y%m%d_%H%M%S)"
-cp "$CONFIG" "$BACKUP"
-ok "config.txt backed up → $BACKUP"
+if is_rpi && [[ -f "$CONFIG" ]]; then
+    BACKUP="${CONFIG}.bak.$(date +%Y%m%d_%H%M%S)"
+    cp "$CONFIG" "$BACKUP"
+    ok "config.txt backed up → $BACKUP"
+else
+    ok "Non-Pi board ($BOARD_ID) — no /boot/firmware/config.txt to back up (skipped)."
+fi
 
 # ═══════════════════════════════════════════════════════════════════════════════
 hdr "SYSTEM PACKAGES"
@@ -149,19 +197,27 @@ step "Installing system packages..."
 # DEBIAN_FRONTEND=noninteractive suppresses interactive debconf prompts
 # that block the script in non-TTY environments (SSH, plink, etc.)
 DEBIAN_FRONTEND=noninteractive apt-get update -qq
+# Core packages the frame needs on ANY board — a failure here is fatal.
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
-    python3-dev python3-pip python3-venv \
-    python3-gpiozero python3-lgpio python3-yaml \
+    python3-dev python3-pip python3-venv python3-yaml \
     pipewire pipewire-audio pipewire-pulse wireplumber \
     libpulse0 libportaudio2 \
-    fontconfig \
-    ffmpeg \
-    log2ram \
-    samba \
-    modemmanager usb-modeswitch usb-modeswitch-data libmbim-utils libqmi-utils \
-    fake-hwclock rfkill \
-    iw dnsmasq-base \
-    uhubctl
+    fontconfig ffmpeg samba \
+    rfkill iw dnsmasq-base
+# Optional extras: shipped by Raspberry Pi OS but not present in every Debian
+# arm64 repo — log2ram is not in Debian at all; python3-lgpio / python3-gpiozero
+# are Pi-oriented; the modem/uhubctl/fake-hwclock tools only matter on the
+# deployed Pi. Install each best-effort so a board whose repos lack one does not
+# abort the whole run (set -e would otherwise kill it on the first missing pkg).
+for pkg in python3-gpiozero python3-lgpio log2ram \
+           modemmanager usb-modeswitch usb-modeswitch-data \
+           libmbim-utils libqmi-utils fake-hwclock uhubctl; do
+    if DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg" >/dev/null 2>&1; then
+        ok "  optional package installed: $pkg"
+    else
+        warn "  optional package '$pkg' unavailable on this board — skipped."
+    fi
+done
 # uhubctl: /screen power-cycles the panel through the Pi's USB ports.
 # iw + dnsmasq-base: the Wi-Fi set-up hotspot (station count, Wi-Fi country;
 #   DHCP/DNS for NetworkManager's shared connection).
@@ -187,12 +243,23 @@ if HAL_ENV="$(cd "$SCRIPT_DIR" && python3 -m app.hal env 2>/dev/null)" && [[ -n 
 else
     warn "Hardware profile could not be read — using the built-in rpi4 + lcdwiki defaults."
 fi
+# The LCDwiki panel-reset hand-holding (forced HDMI mode/EDID, USB power-cycle)
+# only makes sense on the Pi. Never let a display profile re-enable it on
+# another board, which has no such panel wired and no ganged-USB power switch.
+is_rpi || PANEL_RESET=0
 
 # ═══════════════════════════════════════════════════════════════════════════════
 hdr "HARDWARE CONFIGURATION"
 # ═══════════════════════════════════════════════════════════════════════════════
 
 # ── Step 3: HDMI and display configuration ───────────────────────────────────
+# Everything from here to the end of Step 4 (PWM overlay) edits the Raspberry Pi
+# firmware (config.txt / cmdline.txt), the Pi boot splash, the panel EDID in the
+# initramfs and Pi device-tree overlays. None of it applies to other boards —
+# their display, boot arguments and fan are driven by the board's own mechanism
+# (U-Boot/extlinux, armbianEnv.txt, board overlays) — so run the whole block
+# only on a Raspberry Pi.
+if is_rpi; then
 step "Configuring HDMI output..."
 # Display: LCDWiki 10.1" HDMI Display-H (MPI1001), native 1024x600, HDMI input
 # + built-in stereo speakers/3.5mm jack. https://www.lcdwiki.com/10.1inch_HDMI_Display-H
@@ -416,10 +483,20 @@ else
     warn "Fan controller (fan_control.py) will fail to open /sys/class/pwm/pwmchip0."
     warn "Check firmware version: sudo rpi-update"
 fi
+else
+    ok "Non-Pi board ($BOARD_ID) — skipping Raspberry Pi display / boot / overlay config."
+    ok "  (HDMI config.txt, cmdline.txt, boot splash, panel EDID and PWM overlay are Pi-only.)"
+    warn "  Configure this board's display, kernel args and fan with its own tools"
+    warn "  (U-Boot/extlinux, armbianEnv.txt, board overlays) if the frame needs them."
+fi
 
 # ── Step 4: Hardware watchdog ─────────────────────────────────────────────────
 step "Enabling hardware watchdog..."
-grep -qF "dtparam=watchdog=on" "$CONFIG" || echo "dtparam=watchdog=on" >> "$CONFIG"
+# dtparam=watchdog=on enables the Pi's bcm2835-wdt via the firmware config; the
+# systemd runtime watchdog below works on any board that exposes /dev/watchdog.
+if is_rpi; then
+    grep -qF "dtparam=watchdog=on" "$CONFIG" || echo "dtparam=watchdog=on" >> "$CONFIG"
+fi
 SYSCONFD=/etc/systemd/system.conf
 sed -i '/^#\?RuntimeWatchdogSec=/d' "$SYSCONFD"
 sed -i '/^#\?RebootWatchdogSec=/d'  "$SYSCONFD"
@@ -767,9 +844,16 @@ ok "Linger enabled, added to video group."
 # ── Step 11: PipeWire user services ──────────────────────────────────────────
 step "Enabling PipeWire user services..."
 UID_NUM=$(id -u "$APP_USER")
-sudo -u "$APP_USER" XDG_RUNTIME_DIR=/run/user/$UID_NUM \
-    systemctl --user enable pipewire pipewire-pulse wireplumber
-ok "PipeWire user services enabled."
+# Non-fatal: on a freshly-booted minimal image the user systemd manager / bus
+# may not be reachable yet (loginctl enable-linger above only just started it),
+# and enabling these is not worth aborting the whole provisioning over.
+if sudo -u "$APP_USER" XDG_RUNTIME_DIR=/run/user/$UID_NUM \
+        systemctl --user enable pipewire pipewire-pulse wireplumber 2>/dev/null; then
+    ok "PipeWire user services enabled."
+else
+    warn "Could not enable PipeWire user services now (user bus not ready?) — they will"
+    warn "start with the user session; re-run setup.sh later if audio stays silent."
+fi
 
 # ── Step 11b: HDMI as default audio output ────────────────────────────────────
 # PipeWire defaults to the last-used or alphabetically first sink, which on Pi
@@ -808,7 +892,21 @@ sed -i 's/^include-system-site-packages = false/include-system-site-packages = t
     "$APP_DIR/venv/pyvenv.cfg" 2>/dev/null || true
 
 step "Installing Python dependencies..."
-sudo -u "$APP_USER" "$APP_DIR/venv/bin/pip" install --quiet -r "$APP_DIR/requirements.txt"
+# Non-fatal (like the Tailscale block): on the Raspberry Pi this always succeeds
+# from wheels, but on another arm64 board some packages (opencv-python-headless,
+# ffpyplayer, pygame-ce) may have no matching wheel and fall back to a source
+# build that needs dev headers and more RAM than a small board has. A failure
+# here must not abort the rest of the provisioning — the verify step below
+# reports exactly which packages are usable. --prefer-binary avoids an
+# unnecessary source build when a wheel exists (no effect on the Pi).
+set +e
+sudo -u "$APP_USER" "$APP_DIR/venv/bin/pip" install --prefer-binary -r "$APP_DIR/requirements.txt"
+PIP_RC=$?
+set -e
+if [[ $PIP_RC -ne 0 ]]; then
+    warn "Some Python dependencies failed to install (pip exit $PIP_RC) — the frame app"
+    warn "may be incomplete on this board until the missing packages are resolved."
+fi
 
 # Verify key packages are importable — catches silent pip failures
 step "Verifying Python packages..."
@@ -1094,9 +1192,11 @@ else
     warn "       your chat id in a 1:1 chat — add TELEGRAM_ADMIN_CHAT_ID=<id> to $APP_DIR/.env"
 fi
 
-# cloud-init disabled
+# cloud-init disabled (only relevant on images that ship it)
 if [[ -f /etc/cloud/cloud-init.disabled ]]; then
     ok "cloud-init — disabled."
+elif ! command -v cloud-init &>/dev/null && [[ ! -d /etc/cloud ]]; then
+    ok "cloud-init — not installed (nothing to disable on this image)."
 else
     warn "cloud-init — still active (WiFi and boot delay risk)."
     (( ISSUES++ )) || true
@@ -1140,11 +1240,13 @@ else
     warn "System clock not yet NTP-synced — TLS may fail until it is."
 fi
 
-# config.txt additions
-echo ""
-echo "  config.txt additions:"
-grep -E "dtoverlay=pwm|dtparam=watchdog" "$CONFIG" \
-    && true || echo "  (PWM overlay was skipped — check warn above)"
+# config.txt additions (Raspberry Pi only)
+if is_rpi && [[ -f "$CONFIG" ]]; then
+    echo ""
+    echo "  config.txt additions:"
+    grep -E "dtoverlay=pwm|dtparam=watchdog" "$CONFIG" \
+        && true || echo "  (PWM overlay was skipped — check warn above)"
+fi
 
 # Tailscale
 [[ -n "$TS_IP" ]] && echo "" && echo "  Tailscale IP: $TS_IP"
