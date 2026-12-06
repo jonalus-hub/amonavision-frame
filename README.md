@@ -87,9 +87,13 @@ runs on. Everything hardware-specific lives in three places:
 | Board (`sbc`) | Status | | Panel (`display`) | Status |
 |---|---|---|---|---|
 | `rpi4` — Raspberry Pi 4 | verified | | `lcdwiki-10.1-h` — LCDwiki 10.1" 1024x600 | verified |
-| `radxa-zero3` — Radxa ZERO 3 | skeleton, not verified | | `hgfrtee-12.3` — HGFRTEE 12.3" 1920x1280 | not verified |
+| `radxa-zero3` — Radxa ZERO 3 | not verified | | `hgfrtee-12.3` — HGFRTEE 12.3" 1920x1280 | not verified |
+| `radxa-cubie-a7z` — Radxa Cubie A7Z | display verified; buttons/mic/fan not yet | | `generic-monitor` — any monitor or TV | generic |
 
-Details per variant: [`docs/hardware/`](docs/hardware/).
+Details per variant: [`docs/hardware/`](docs/hardware/). `setup.sh` detects the board
+and runs the Raspberry Pi firmware steps only on a Pi; setting up another board
+(image, network, getting the code from GitHub) is described on its page, e.g.
+[`docs/hardware/radxa-cubie-a7z.md`](docs/hardware/radxa-cubie-a7z.md).
 
 A frame picks its hardware in `device.conf` (copy `device.conf.example`):
 

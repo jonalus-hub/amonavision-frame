@@ -202,8 +202,9 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
     python3-dev python3-pip python3-venv python3-yaml \
     pipewire pipewire-audio pipewire-pulse wireplumber \
     libpulse0 libportaudio2 \
-    fontconfig ffmpeg samba \
-    rfkill iw dnsmasq-base
+    ffmpeg samba rfkill \
+    iw dnsmasq-base \
+    fontconfig
 # Optional extras: shipped by Raspberry Pi OS but not present in every Debian
 # arm64 repo — log2ram is not in Debian at all; python3-lgpio / python3-gpiozero
 # are Pi-oriented; the modem/uhubctl/fake-hwclock tools only matter on the
@@ -800,6 +801,25 @@ ok "time-sync.target gated (systemd-time-wait-sync); clock floor advanced."
 step "Disabling lightdm (app uses kmsdrm framebuffer directly)..."
 systemctl disable --now lightdm 2>/dev/null && ok "lightdm disabled." || ok "lightdm not installed."
 
+# ── Step 9a: Nothing else on the frame's screen (any board) ──────────────────
+# The viewer must be the DRM master of the display: while another program holds
+# it, every page flip fails with EACCES ("Could not queue pageflip: -13") and the
+# screen never changes. On the Pi that's handled with the boot splash (Step 3c);
+# other images put a console on tty1 that does hold it. Radxa's Debian images
+# run kmscon (a KMS terminal) as autovt@/getty on tty1 — found 2026-12-06 on the
+# Cubie A7Z. Disable + mask it on tty1 only, and the plain getty@tty1 too (no
+# login prompt on the screen): SSH, and the consoles on Ctrl+Alt+F2.., still work.
+# Takes effect at the next boot (nothing is stopped under a running session).
+step "Freeing the screen for the viewer (no console on tty1)..."
+systemctl disable getty@tty1.service 2>/dev/null || true
+if systemctl cat kmsconvt@.service &>/dev/null; then
+    systemctl disable kmsconvt@tty1.service 2>/dev/null || true
+    systemctl mask kmsconvt@tty1.service 2>/dev/null || true
+    ok "kmscon on tty1 disabled and masked (it held the display); getty@tty1 off."
+else
+    ok "getty@tty1 off (no kmscon on this image)."
+fi
+
 # ── Step 9b: Disable Raspberry Pi Connect ────────────────────────────────────
 # The Imager enables it, and its rpi-connect-wayvnc.service then crash-loops
 # forever (~every 5s) because it needs a Wayland compositor and this frame
@@ -924,19 +944,22 @@ hdr "CONNECTIVITY"
 # ── Step 13: Samba ────────────────────────────────────────────────────────────
 step "Configuring Samba share (\\\\<pi-ip>\\RaspberryPi → /)..."
 if ! grep -qF "[RaspberryPi]" /etc/samba/smb.conf; then
-    cat >> /etc/samba/smb.conf << 'EOF'
+    cat >> /etc/samba/smb.conf << EOF
 
 [RaspberryPi]
-# Whole filesystem, but as av: Linux permissions still apply (av writes only
-# where av can, e.g. /home/av; root-only files stay unreadable).
+# Whole filesystem, but as ${APP_USER}: Linux permissions still apply (it writes
+# only where ${APP_USER} can, e.g. its home; root-only files stay unreadable).
 path = /
 browseable = yes
 read only = no
 create mask = 0664
 directory mask = 0775
-valid users = av
+valid users = ${APP_USER}
 EOF
 fi
+# The share is for the frame's own user, whoever installed it (it used to say
+# 'av' literally, which locked out every other account, e.g. 'radxa').
+sed -i "/^\[RaspberryPi\]/,/^\[/ s/^valid users = .*/valid users = ${APP_USER}/" /etc/samba/smb.conf
 SAMBA_PASSWORD=$(grep -m1 '^SAMBA_PASSWORD=' "$APP_DIR/.env" 2>/dev/null | cut -d= -f2- | tr -d '\r\n' || true)
 if [[ -n "$SAMBA_PASSWORD" ]]; then
     printf '%s\n%s\n' "$SAMBA_PASSWORD" "$SAMBA_PASSWORD" | smbpasswd -a "$APP_USER" -s

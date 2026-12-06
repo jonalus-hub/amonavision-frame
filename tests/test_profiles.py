@@ -56,6 +56,24 @@ def test_display_panel_reset_flag():
     launch.sh, the panel scripts). The LCDwiki needs it; a standard panel doesn't."""
     assert profiles.load_profile("display", "lcdwiki-10.1-h").panel_reset is True
     assert profiles.load_profile("display", "hgfrtee-12.3").panel_reset is False
+    generic = profiles.load_profile("display", "generic-monitor")
+    # No rescue, and no "auto" connector (it would wait 20 s for HDMI at each
+    # start on a board whose monitor sits on DisplayPort).
+    assert generic.panel_reset is False and generic.hdmi_connector is None
+
+
+def test_viewer_env_is_optional_and_validated():
+    """viewer_env (extra display-stack environment) is absent on the Pi, set on
+    the A7Z, and anything launch.sh couldn't export safely is rejected."""
+    assert profiles.load_profile("sbc", "rpi4").viewer_env == {}
+    a7z = profiles.load_profile("sbc", "radxa-cubie-a7z").viewer_env
+    assert a7z["LIBGL_ALWAYS_SOFTWARE"] == "1"
+    assert a7z["__EGL_VENDOR_LIBRARY_FILENAMES"].endswith("50_mesa.json")
+    base = profiles._read_yaml("sbc", "radxa-zero3")
+    for bad in ({"1BAD": "x"}, {"BAD-NAME": "x"}, {"OK": "two\nlines"}, {"OK": ["a", "b"]}, ["A=1"]):
+        with pytest.raises(profiles.ProfileError):
+            hal.SbcProfile.from_dict({**base, "viewer_env": bad})
+    assert hal.SbcProfile.from_dict({**base, "viewer_env": {"N": 1}}).viewer_env == {"N": "1"}
 
 
 def test_missing_device_conf_uses_defaults(caplog):

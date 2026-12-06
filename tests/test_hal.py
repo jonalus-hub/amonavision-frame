@@ -1,4 +1,5 @@
-"""Board implementations: rpi4 (values unchanged), radxa skeleton, fake."""
+"""Board implementations: rpi4 (values unchanged), radxa (partly verified), fake."""
+import os
 import subprocess
 import sys
 import types
@@ -131,14 +132,56 @@ def test_shell_bridge_cli(tmp_path):
 
 
 # --------------------------------------------------------------- radxa ----
-def test_radxa_skeleton_raises_not_implemented():
+def test_radxa_unmeasured_hardware_raises_not_implemented():
     p = _platform("radxa-zero3")
-    for call in (p.thermal.read_celsius, lambda: p.video.ff_opts(False), p.fan.read_pwm,
-                 p.watchdog.status, p.audio.mixer_params, p.audio.record_samplerate):
+    for call in (p.thermal.read_celsius, p.fan.read_pwm, p.watchdog.status):
         with pytest.raises(NotImplementedError):
             call()
     with pytest.raises(NotImplementedError):
         p.buttons.attach(1, lambda: None, lambda: None)
+
+
+@pytest.mark.parametrize("sbc_id", ["radxa-zero3", "radxa-cubie-a7z"])
+def test_radxa_audio_and_video_have_generic_defaults(sbc_id):
+    """No tuned values yet: the viewer still opens its mixer and decodes video in
+    software instead of crashing at start-up (it did, before 2026-12-06)."""
+    p = _platform(sbc_id)
+    assert p.audio.mixer_params() == dict(frequency=48000, size=-16, channels=2, buffer=4096)
+    assert (p.audio.record_samplerate(), p.audio.record_channels()) == (48000, 1)
+    opts = p.video.ff_opts(False)
+    assert 'vd' not in opts and opts['paused'] is False and opts['an'] is False
+    assert p.video.ff_opts(True)['an'] is True
+
+
+def test_radxa_profile_values_override_the_defaults(sbc_profile):
+    audio = {"mixer_frequency": 44100, "mixer_size": -16, "mixer_channels": 1, "mixer_buffer": 2048,
+             "record_samplerate": 16000, "record_channels": 2}
+    p = _platform(sbc=sbc_profile("radxa-zero3", audio=audio,
+                                  video={"decoder": "h264_v4l2m2m", "threads": 2}))
+    assert p.audio.mixer_params() == dict(frequency=44100, size=-16, channels=1, buffer=2048)
+    assert (p.audio.record_samplerate(), p.audio.record_channels()) == (16000, 2)
+    assert p.video.ff_opts(False) == {'an': False, 'paused': False, 'threads': '2', 'vd': 'h264_v4l2m2m'}
+
+
+def test_viewer_env_reaches_the_shell_and_survives_eval(tmp_path):
+    """The A7Z's Mesa override goes profile -> `python3 -m app.hal env` -> eval ->
+    the export loop launch.sh runs; the Pi exports nothing."""
+    assert "AV_VIEWER_ENV" not in {k for k, v in _platform().shell_env().items() if v}
+    conf = tmp_path / "device.conf"
+    conf.write_text("[device]\nsbc = radxa-cubie-a7z\ndisplay = generic-monitor\n")
+    env = {"PATH": "/usr/bin:/bin", "AMONAVISION_DEVICE_CONF": str(conf),
+           "AMONAVISION_SYS_DRM": str(tmp_path / "no-sys-drm"),
+           "PYTHONPATH": os.environ.get("PYTHONPATH", "")}   # wherever PyYAML lives
+    out = subprocess.run([sys.executable, "-B", "-m", "app.hal", "env"], cwd=PROJECT_ROOT, env=env,
+                         capture_output=True, text=True, check=True).stdout
+    loop = (PROJECT_ROOT / "launch.sh").read_text()
+    assert 'export "$kv"' in loop and '<<< "${AV_VIEWER_ENV:-}"' in loop
+    script = out + '''
+while IFS= read -r kv; do [[ "$kv" == *=* ]] && export "$kv"; done <<< "${AV_VIEWER_ENV:-}"
+printf '%s|%s|%s|%s' "$AV_PANEL_RESET" "$LIBGL_ALWAYS_SOFTWARE" "$__EGL_VENDOR_LIBRARY_FILENAMES" \
+    "$(bash -c 'echo $LD_LIBRARY_PATH')"'''
+    evaluated = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout
+    assert evaluated == ("0|1|/usr/share/glvnd/egl_vendor.d/50_mesa.json|/usr/lib/aarch64-linux-gnu")
 
 
 def test_radxa_throttling_is_unavailable_not_an_error():

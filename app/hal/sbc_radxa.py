@@ -1,8 +1,12 @@
-"""Radxa boards (ZERO 3; Cubie A7 later) — SKELETON, nothing verified.
+"""Radxa boards (ZERO 3, Cubie A7Z) — partly verified.
 
-No Radxa board has been tested. Every method that needs real hardware data
-raises NotImplementedError with what is missing; fill it in from a real board
-and update profiles/sbc/radxa-zero3.yaml + docs/hardware/radxa-zero3.md.
+Audio and video decoding have generic, board-safe defaults (SDL mixer at
+48 kHz, software H.264 through libavcodec), so the viewer runs on any Radxa
+board; a profile value overrides each default. Shown working on the Cubie A7Z
+with a DisplayPort monitor (docs/hardware/radxa-cubie-a7z.md). Thermal, fan,
+watchdog and buttons still need data from a real board: those methods raise
+NotImplementedError saying what is missing (buttons report "unavailable", so
+the frame runs without them).
 """
 from __future__ import annotations
 
@@ -53,14 +57,26 @@ class RadxaButtons(Buttons):
 
 
 class RadxaAudio(Audio):
+    # Generic, board-safe defaults for PipeWire/SDL on any Debian board. A
+    # verified board overrides these in profiles/sbc/<id>.yaml (audio.mixer_* /
+    # audio.record_*); until then these let the viewer open its mixer instead of
+    # crashing. The HDMI sink / mic names stay None (shell scripts auto-detect).
+    _DEFAULTS = dict(mixer_frequency=48000, mixer_size=-16, mixer_channels=2,
+                     mixer_buffer=4096, record_samplerate=48000, record_channels=1)
+
+    def _val(self, key: str):
+        v = self.sbc.audio.get(key)
+        return self._DEFAULTS[key] if v is None else v
+
     def mixer_params(self) -> dict:
-        raise NotImplementedError(f"mixer parameters for SBC '{self.sbc.id}' (TODO: audio.mixer_*)")
+        return dict(frequency=self._val("mixer_frequency"), size=self._val("mixer_size"),
+                    channels=self._val("mixer_channels"), buffer=self._val("mixer_buffer"))
 
     def record_samplerate(self) -> int:
-        raise NotImplementedError(f"record sample rate for SBC '{self.sbc.id}' (TODO: audio.record_samplerate)")
+        return int(self._val("record_samplerate"))
 
     def record_channels(self) -> int:
-        raise NotImplementedError(f"record channels for SBC '{self.sbc.id}' (TODO: audio.record_channels)")
+        return int(self._val("record_channels"))
 
     def shell_env(self) -> dict[str, str | None]:
         # Unknown names stay None: the shell scripts then keep their own fallbacks.
@@ -75,7 +91,16 @@ class RadxaAudio(Audio):
 
 class RadxaVideoDecode(VideoDecode):
     def ff_opts(self, has_external_voice: bool) -> dict:
-        raise NotImplementedError(f"video decoding for SBC '{self.sbc.id}' (TODO: video.decoder)")
+        # Software decode by default (libavcodec); a verified board can name a
+        # hardware decoder in profiles/sbc/<id>.yaml (video.decoder) and it is
+        # passed to ffpyplayer as 'vd' just like the Pi's h264_v4l2m2m.
+        v = self.sbc.video
+        opts = {'an': has_external_voice, 'paused': False,
+                'threads': str(v.get("threads") or 4)}
+        decoder = v.get("decoder")
+        if decoder:
+            opts['vd'] = decoder
+        return opts
 
 
 class RadxaFan(Fan):

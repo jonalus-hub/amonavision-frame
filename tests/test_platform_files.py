@@ -2,6 +2,7 @@
 must agree, so nothing drifts while setup.sh & co. are left untouched."""
 import configparser
 import re
+import subprocess
 
 import pytest
 
@@ -57,6 +58,27 @@ def test_watchdog_skips_4g_ladder_on_wifi_only():
     assert "AV_HAS_4G" in wd
     assert 'if [[ "$HAS_4G" == "1" ]]' in wd   # the ladder is gated
     assert "net = 4g" in (PROJECT_ROOT / "device.conf.example").read_text()
+
+
+@pytest.mark.parametrize("status_json,expected", [
+    ('{"BackendState": "Running", "Self": {"Online": true}}', "online"),
+    ('{"BackendState": "Running", "Self": {"Online": false}}', "down"),   # linked, dropped: restart/reboot ladder
+    ('{"BackendState": "NeedsLogin", "Self": {"Online": false}}', "unconfigured"),   # never linked / key expired
+    ('{"BackendState": "NoState"}', "unconfigured"),
+    ('{"BackendState": "Stopped"}', "unconfigured"),   # `tailscale down` on purpose
+    ("", "down"),                                      # tailscaled didn't answer (timeout)
+    ("not json", "down"),
+])
+def test_watchdog_leaves_an_unlinked_tailscale_alone(status_json, expected):
+    """A frame installed without a Tailscale key was rebooted every 2 h forever:
+    'not Online' escalated to a reboot that can never log it in (Radxa A7Z,
+    2026-12-06). Only a linked node that dropped counts as down."""
+    wd = (PROJECT_ROOT / "tools/bot-watchdog.sh").read_text()
+    func = re.search(r"^ts_state\(\) \{.*?^\}$", wd, re.S | re.M).group(0)
+    out = subprocess.run(["bash", "-c", func + '\nts_state "$1"', "_", status_json],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    assert out == expected
+    assert 'TS_STATE" == "unconfigured"' in wd   # and it clears the down streak
 
 
 def test_units_use_placeholders_not_a_hardcoded_user():

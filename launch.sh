@@ -22,6 +22,14 @@ PANEL_RESET="${AV_PANEL_RESET:-1}"   # 1 = LCDwiki-style fragile panel (legacy d
 # connectors; the service value stays as the fallback.
 export SDL_KMSDRM_DEVICE_INDEX="${AV_KMSDRM_DEVICE_INDEX:-${SDL_KMSDRM_DEVICE_INDEX:-1}}"
 
+# Board-specific environment for the display stack, from the SBC profile's
+# viewer_env (one NAME=value per line; nothing on the Pi). E.g. the Radxa Cubie
+# A7Z image ships a PowerVR GL driver in /usr/local/lib that can't drive its
+# display, so the profile points the viewer at Mesa instead.
+while IFS= read -r kv; do
+    [[ "$kv" == *=* ]] && export "$kv"
+done <<< "${AV_VIEWER_ENV:-}"
+
 # One line per start in the app's own startup log (on the SD card, so it
 # survives an unplug even when log2ram holds the journal in RAM).
 launch_log() {
@@ -86,7 +94,8 @@ MIC_ID=$(pw_node_id Audio/Source "$USB_MIC_RE")
 [[ -n "$MIC_ID" ]] && wpctl set-default "$MIC_ID" 2>/dev/null
 
 launch_log "Display: /dev/dri/card${SDL_KMSDRM_DEVICE_INDEX}, ${HDMI_CONNECTOR} (${AV_DISPLAY:-?})." \
-    "Audio: ${HDMI_SINK_RE} -> sink ${SINK_ID:-NOT FOUND}"
+    "Audio: ${HDMI_SINK_RE} -> sink ${SINK_ID:-NOT FOUND}" \
+    "${AV_VIEWER_ENV:+Board env: $(tr '\n' ' ' <<< "$AV_VIEWER_ENV")}"
 
 echo "Starting AmonaVision..."
 python start.py

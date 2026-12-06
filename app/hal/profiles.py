@@ -22,7 +22,8 @@ import copy
 import functools
 import logging
 import os
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,26 @@ def _req(data: dict, key: str, where: str) -> Any:
     if key not in data:
         raise ProfileError(f"{where}: missing key '{key}'")
     return data[key]
+
+
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _env_map(value: Any, where: str) -> dict[str, str]:
+    """`viewer_env:` -> {NAME: value}. Absent/empty is {}; anything that isn't a
+    mapping of valid variable names to single-line scalars is a ProfileError."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ProfileError(f"{where}: viewer_env must be a mapping of NAME: value, got {value!r}")
+    out = {}
+    for name, val in value.items():
+        if not isinstance(name, str) or not _ENV_NAME.match(name):
+            raise ProfileError(f"{where}: viewer_env name {name!r} is not a valid variable name")
+        if not isinstance(val, (str, int, float, bool)) or "\n" in str(val):
+            raise ProfileError(f"{where}: viewer_env {name} must be a single-line value, got {val!r}")
+        out[name] = str(val)
+    return out
 
 
 def _size(value: Any, where: str, even: bool = False) -> tuple[int, int]:
@@ -130,6 +151,11 @@ class SbcProfile:
     panel_power: dict
     boot: dict
     todo: tuple[str, ...]
+    # Extra environment for the display stack, exported by launch.sh before the
+    # viewer starts (optional key `viewer_env:`; empty on the Pi). For a board
+    # whose image needs it, e.g. one whose vendor GL driver can't drive its
+    # display, so the viewer must load Mesa instead.
+    viewer_env: dict = field(default_factory=dict)
 
     @property
     def button_pins(self) -> dict:
@@ -161,10 +187,11 @@ class SbcProfile:
             panel_power=dict(_req(data, "panel_power", where) or {}),
             boot=dict(_req(data, "boot", where) or {}),
             todo=tuple(data.get("todo") or ()),
+            viewer_env=_env_map(data.get("viewer_env"), where),
         )
 
 
-_PARSERS = {"sbc": SbcProfile.from_dict, "display": DisplayProfile.from_dict}
+_PARSERS ={"sbc": SbcProfile.from_dict, "display": DisplayProfile.from_dict}
 
 
 @dataclass(frozen=True)

@@ -1,12 +1,14 @@
 # SBC: `radxa-zero3` — Radxa ZERO 3 (3W / 3E)
 
 **Status: NOT VERIFIED — no board has been tested.**
-Profile: `profiles/sbc/radxa-zero3.yaml` · Code: `app/hal/sbc_radxa.py` (skeleton) · System files: `platform/radxa-zero3/` (README only)
+Profile: `profiles/sbc/radxa-zero3.yaml` · Code: `app/hal/sbc_radxa.py` (shared with the Cubie A7Z) · System files: `platform/radxa-zero3/` (README only)
 
-Selecting it (`sbc = radxa-zero3` in `device.conf`) loads the profile, but
-every hardware call raises `NotImplementedError` until it is filled in. The
-viewer will not run on it yet. A Radxa Cubie A7 would get its own profile and
-reuse `sbc_radxa.py` where it can.
+Selecting it (`sbc = radxa-zero3` in `device.conf`) loads the profile. Audio
+and video decoding fall back to the generic values in `sbc_radxa.py` (SDL mixer
+at 48 kHz, software H.264), so the viewer can start; thermal, fan, watchdog and
+buttons raise `NotImplementedError` until they are filled in. The Radxa Cubie
+A7Z shares `sbc_radxa.py` and has been brought up on a real screen: see
+[`radxa-cubie-a7z.md`](radxa-cubie-a7z.md) for what a Radxa image needed.
 
 Every value below is unknown on purpose. Fill each one in from a real board,
 then update the profile, the code and this page together.

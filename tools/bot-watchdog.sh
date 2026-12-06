@@ -529,18 +529,32 @@ fi
 # this node, not just tailscaled's own opinion of itself -- and a `timeout` on
 # the command itself (tailscaled wedged badly enough to not even answer its
 # local CLI) counts as unhealthy too.
+#
+# A frame that has never been linked (setup.sh run without --tailscale-key, a
+# supported way to install), whose key expired, or that was taken down on
+# purpose (`tailscale down`) is NOT broken in a way a restart can fix: no
+# restart or reboot can log it in. Its BackendState says so (NeedsLogin /
+# NoState / Stopped), and it is left alone. Before 2026-12-06 such a frame was
+# rebooted every 2 h forever (seen on the Radxa Cubie A7Z bring-up).
+ts_state() {   # $1 = `tailscale status --json` -> online | unconfigured | down
+    python3 -c "
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+except Exception:
+    print('down'); sys.exit()
+if d.get('BackendState') in ('NeedsLogin', 'NoState', 'Stopped'):
+    print('unconfigured')
+else:
+    print('online' if d.get('Self', {}).get('Online') else 'down')
+" "$1" 2>/dev/null || echo down
+}
 if command -v tailscale &>/dev/null && systemctl is-enabled tailscaled &>/dev/null; then
     TS_JSON=$(timeout 10 tailscale status --json 2>/dev/null)
-    TS_ONLINE=$(python3 -c "
-import json,sys
-try:
-    print(bool(json.loads(sys.argv[1]).get('Self',{}).get('Online')))
-except Exception:
-    print('False')
-" "${TS_JSON:-}" 2>/dev/null)
+    TS_STATE=$(ts_state "${TS_JSON:-}")
 
-    if [[ "$TS_ONLINE" == "True" ]]; then
-        TS_DOWN_SINCE=0   # healthy -- clear the streak
+    if [[ "$TS_STATE" == "online" || "$TS_STATE" == "unconfigured" ]]; then
+        TS_DOWN_SINCE=0   # healthy, or nothing a restart could fix -- clear the streak
     else
         [[ "$TS_DOWN_SINCE" -eq 0 ]] && TS_DOWN_SINCE=$NOW   # first time noticing
         TS_DOWN_MIN=$(( (NOW - TS_DOWN_SINCE) / 60 ))

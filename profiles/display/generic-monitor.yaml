@@ -1,0 +1,31 @@
+# Any ordinary monitor or TV that negotiates its own mode over HDMI/DisplayPort
+# (reads its EDID, picks its native resolution, needs no rescue). Used for the
+# Radxa Cubie A7Z bring-up with a 2560x1080 monitor on DisplayPort.
+#
+# Unlike the LCDwiki panel, nothing is forced: no kernel mode, no EDID file, no
+# "No signal" re-present or USB power-cycle (panel_reset: false). The viewer
+# uses whatever resolution the screen reports.
+#
+# hdmi_connector is deliberately left out (= the SBC profile's connector): "auto"
+# only scans HDMI ports and would make launch.sh wait 20 s at every start for a
+# monitor that sits on DisplayPort.
+id: generic-monitor
+name: Generic monitor / TV
+status: unverified         # by design: what's unknown depends on each screen (todo)
+panel_reset: false
+native_size: [1920, 1080]  # nominal only; the viewer uses the screen's real mode
+connector: null            # any (HDMI or DisplayPort)
+kernel_mode: null
+edid_file: null
+usb_hid_ignore: []
+# Physical picture width, used to size the on-screen hints in centimetres.
+# Unknown for "any monitor": the viewer falls back to 230 mm; set
+# [Overlay] panel_width_mm in config.txt for the real screen.
+panel_width_mm: null
+audio_out: null            # whatever the screen offers (speakers over HDMI/DP, or none)
+media_canvas:
+  image: [1920, 1080]
+  video: [1280, 720]
+todo:
+  - physical picture width per screen ([Overlay] panel_width_mm in config.txt)
+  - audio output per screen (speakers over HDMI/DP, or none)

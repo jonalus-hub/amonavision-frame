@@ -106,6 +106,9 @@ class Platform:
             # Whether this frame has a 4G dongle (device.conf net). "0" = Wi-Fi
             # only, so the liveness watchdog skips the 4G recovery/reboot ladder.
             "AV_HAS_4G": "1" if self.selection.has_4g else "0",
+            # The board's extra display-stack environment (profile viewer_env),
+            # one NAME=value per line; launch.sh exports each before the viewer.
+            "AV_VIEWER_ENV": "\n".join(f"{k}={v}" for k, v in self.sbc.viewer_env.items()) or None,
         }
         env.update(self.audio.shell_env())
         # Sound goes out of the same HDMI port as the picture.

@@ -9,9 +9,9 @@
 # Changes apply on the next start of the frame.
 
 [device]
-# rpi4 (default) | radxa-zero3 (not verified yet)
+# rpi4 (default) | radxa-zero3 (not verified yet) | radxa-cubie-a7z (display verified)
 sbc = rpi4
-# lcdwiki-10.1-h (default) | hgfrtee-12.3 (not verified yet)
+# lcdwiki-10.1-h (default) | hgfrtee-12.3 (not verified yet) | generic-monitor (any monitor/TV)
 display = lcdwiki-10.1-h
 # Primary network link: 4g (default — a USB cellular dongle is the main link and
 # Wi-Fi is the fallback) | wifi (no 4G dongle; Wi-Fi only). On 'wifi' the

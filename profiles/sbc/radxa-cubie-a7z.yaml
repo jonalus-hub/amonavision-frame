@@ -1,26 +1,47 @@
-# Radxa Cubie A7Z (Allwinner A733, sun60i-a733) — NOT VERIFIED as a frame.
-# Brought up on 2026-12-06 on a minimal Debian 13 (trixie) CLI image to make
-# setup.sh board-aware; the board detection (/proc/device-tree/model and the
-# device-tree `compatible` string "radxa,cubie-a7z") and the board-agnostic
-# provisioning (packages, venv, PipeWire, services, Samba, Tailscale, health
-# checks, dashboard, Wi-Fi hotspot) are confirmed to run here. Everything below
-# that is still `null` is genuine frame hardware (panel, buttons, mic, fan)
-# that has NOT been wired or measured on this board yet — fill each in only
-# from the real hardware (gpioinfo, /sys/class/drm, pw-dump) and move it out of
-# `todo` when confirmed.
+# Radxa Cubie A7Z (Allwinner A733, sun60i-a733) — PARTLY VERIFIED.
+#
+# Brought up on 2026-12-06 on Radxa's minimal Debian 13 (trixie) CLI image, with
+# a 2560x1080 monitor on the DisplayPort output (USB-C, connector DP-1). Verified
+# on the real screen: setup.sh runs clean, and the viewer shows the start-up
+# screen, photos, video covers and the slideshow (software rendering).
+# docs/hardware/radxa-cubie-a7z.md has the procedure and the details.
+#
+# Everything still `null` below is frame hardware (buttons, mic, fan, thermal
+# zone, watchdog, hardware video decoding) that has NOT been wired or measured
+# on this board — fill each in only from the real hardware (gpioinfo,
+# /sys/class/drm, pw-dump) and move it out of `todo` when confirmed.
 id: radxa-cubie-a7z
 name: Radxa Cubie A7Z
+# The display path is verified on a real screen; the frame hardware below isn't,
+# so the profile as a whole stays unverified (see todo).
 status: unverified
-implementation: radxa
 
 # /proc/device-tree/model on this board reads exactly "Radxa Cubie A7Z"
 # (compatible: radxa,cubie-a7z radxa,a733 allwinner,sun60i-a733).
+implementation: radxa
 device_tree_models:
   - "Radxa Cubie A7Z"
 
 display:
-  kmsdrm_device_index: null   # TODO: which /dev/dri/cardN drives the HDMI port
-  hdmi_connector: null        # TODO: DRM connector name (ls /sys/class/drm)
+  # sunxi-drm is card0 (the HAL picks the card with connectors anyway; this is
+  # only the fallback if sysfs can't be read).
+  kmsdrm_device_index: 0
+  # The monitor used for the bring-up is on DP-1 (USB-C DisplayPort); HDMI-A-1
+  # exists but was not tested. The display profile (generic-monitor) uses
+  # whatever is connected, so this stays unset.
+  hdmi_connector: null
+
+# The image's GPU is a PowerVR (kernel driver pvrsrvkm) whose vendor libEGL /
+# libgbm live in /usr/local/lib and shadow Mesa's. They can't create a scan-out
+# surface on the sunxi-drm display, so SDL fails at start-up with "Can't window
+# GBM/EGL surfaces". launch.sh exports these before the viewer starts: Mesa's
+# EGL/GBM first, rendering in software (llvmpipe). Photos and covers are fine;
+# video playback speed in software is still to be measured.
+viewer_env:
+  LD_LIBRARY_PATH: /usr/lib/aarch64-linux-gnu
+  __EGL_VENDOR_LIBRARY_FILENAMES: /usr/share/glvnd/egl_vendor.d/50_mesa.json
+  LIBGL_ALWAYS_SOFTWARE: "1"
+  GALLIUM_DRIVER: llvmpipe
 
 buttons:
   backend: null            # TODO: which GPIO library on sun60i (gpiozero's pin factories target the Pi)
@@ -35,17 +56,19 @@ buttons:
     next: null
 
 video:
-  decoder: null            # TODO: hardware H.264 decoding under the aw2511 kernel — unknown
-  threads: null
+  decoder: null            # software (libavcodec) until a hardware decoder is confirmed
+  threads: 4               # of 8 cores
 
 audio:
-  mixer_frequency: null    # TODO: validate buffer size against real underruns
+  # null = the HAL's generic defaults (48 kHz, 16-bit stereo, 4096-sample buffer;
+  # record 48 kHz mono) — not tuned against underruns on this board yet.
+  mixer_frequency: null
   mixer_size: null
   mixer_channels: null
   mixer_buffer: null
   record_samplerate: null
   record_channels: null
-  hdmi_sink_pattern: null      # TODO: PipeWire node.name of the HDMI output
+  hdmi_sink_pattern: null      # TODO: PipeWire node.name of the DP/HDMI audio output
   hdmi_pipewire_device: null
   hdmi_alsa_card: null
   mic_source_pattern: null     # TODO: PipeWire node.name of the USB/I2S microphone
@@ -68,19 +91,18 @@ panel_power:
   uhubctl_locations: []    # TODO: can any USB port be power-switched here (uhubctl)?
 
 boot:
-  # This board boots via U-Boot/extlinux (/boot/extlinux, uEnv.txt), NOT the
-  # Raspberry Pi firmware — there is no config.txt / cmdline.txt. setup.sh
-  # detects this and skips every Pi firmware/overlay step.
+  # U-Boot/extlinux (/boot/extlinux, uEnv.txt), NOT the Raspberry Pi firmware:
+  # there is no config.txt / cmdline.txt. setup.sh detects this and skips every
+  # Pi firmware/overlay step.
   config_txt: null
   cmdline_txt: null
 
 todo:
-  - DRM card index and HDMI connector name
   - button GPIO lines, pull-ups and library
-  - hardware video decoding
-  - audio sink / microphone names and mixer buffer
+  - hardware video decoding (and software playback speed)
+  - audio output (DP/HDMI sink name) and microphone
   - thermal zone
   - fan (if any)
   - watchdog
   - panel power switching
-  - boot configuration (U-Boot/extlinux, not config.txt)
+  - hardware GL (PowerVR) instead of software rendering
