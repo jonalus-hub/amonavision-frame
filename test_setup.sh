@@ -11,6 +11,21 @@ APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_USER="$(stat -c %U "$APP_DIR")"
 VENV="$APP_DIR/venv/bin/python3"
 
+# This frame's hardware (device.conf + profiles/), read the same way launch.sh
+# and setup.sh read it: which panel on which HDMI port, whether that panel needs
+# the LCDwiki fixes (forced mode/EDID/hotplug), whether there is a 4G dongle and
+# a fan. Each check below asks only for what this frame is meant to have. The
+# fallbacks are the original frame's (LCDwiki on HDMI-A-1, 4G, PWM fan), for when
+# the HAL can't run.
+HAL_ENV=$(cd "$APP_DIR" && python3 -m app.hal env 2>/dev/null) && eval "$HAL_ENV"
+PANEL_RESET="${AV_PANEL_RESET:-1}"
+HDMI_CONN="${AV_HDMI_CONNECTOR:-HDMI-A-1}"
+HAS_4G="${AV_HAS_4G:-1}"
+HAS_FAN="${AV_HAS_FAN:-1}"
+HDMI_SINK_RE="${AV_HDMI_SINK_RE:-^alsa_output\.platform-fef00700\.hdmi\.}"
+HDMI_ALSA_CARD="${AV_HDMI_ALSA_CARD:-vc4hdmi0}"
+DISPLAY_ID="${AV_DISPLAY:-lcdwiki-10.1-h}"
+
 # Non-interactive shells (SSH batch commands, the bot's subprocess, systemd
 # services) get a stripped PATH that excludes /usr/sbin and /sbin -- e.g.
 # "/usr/local/bin:/usr/bin:/bin:/usr/games". iw, NetworkManager and rfkill all
@@ -147,8 +162,16 @@ else
     echo "       Fix: add 'usbcore.autosuspend=-1' to /boot/firmware/cmdline.txt"
 fi
 
+# LCDwiki-style panels (panel_reset): their mode, EDID, hotplug and HDMI audio
+# are forced at boot. A panel that negotiates HDMI itself needs none of it, and
+# setup.sh strips them for it.
+if [[ "$PANEL_RESET" != "1" ]]; then
+    pass "Panel $DISPLAY_ID negotiates HDMI itself — no forced hotplug/mode/EDID/audio needed"
+fi
+
 # HDMI force-hotplug
-if grep -qF "hdmi_force_hotplug=1" /boot/firmware/config.txt 2>/dev/null; then
+if [[ "$PANEL_RESET" != "1" ]]; then :
+elif grep -qF "hdmi_force_hotplug=1" /boot/firmware/config.txt 2>/dev/null; then
     pass "HDMI force-hotplug enabled (prevents disconnect flicker loop)"
 else
     warn "hdmi_force_hotplug=1 missing — display may flicker or disconnect"
@@ -164,7 +187,8 @@ else
 fi
 
 # 7" panel: forced HDMI audio (panel EDID omits audio)
-if grep -qF "hdmi_force_edid_audio=1" /boot/firmware/config.txt 2>/dev/null; then
+if [[ "$PANEL_RESET" != "1" ]]; then :
+elif grep -qF "hdmi_force_edid_audio=1" /boot/firmware/config.txt 2>/dev/null; then
     pass "hdmi_force_edid_audio=1 present (HDMI audio sink exists)"
 else
     warn "hdmi_force_edid_audio=1 missing — HDMI audio sink may not appear"
@@ -172,46 +196,50 @@ else
 fi
 
 # 7" panel: pinned native video mode
-if grep -qF "video=HDMI-A-1:1024x600" /boot/firmware/cmdline.txt 2>/dev/null; then
-    pass "HDMI-A-1 forced on (video=HDMI-A-1:1024x600M@60D)"
+if [[ "$PANEL_RESET" != "1" ]]; then :
+elif grep -qF "video=${HDMI_CONN}:1024x600" /boot/firmware/cmdline.txt 2>/dev/null; then
+    pass "$HDMI_CONN forced on (video=${HDMI_CONN}:1024x600M@60D)"
 else
-    warn "video=HDMI-A-1:1024x600M@60D missing from cmdline.txt — panel may show nothing / wrong res"
+    warn "video=${HDMI_CONN}:1024x600M@60D missing from cmdline.txt — panel may show nothing / wrong res"
     echo "       Fix: re-run setup.sh"
 fi
 
 # Panel EDID forced on the connector and shipped in the initramfs (vc4 loads
 # from there, before the root filesystem) — otherwise a panel not detected at
 # boot comes up without an EDID: DVI mode, no HDMI audio.
-if grep -qF "drm.edid_firmware=HDMI-A-1:edid/amona.bin" /boot/firmware/cmdline.txt 2>/dev/null; then
-    pass "Panel EDID forced on HDMI-A-1 (drm.edid_firmware)"
+if [[ "$PANEL_RESET" != "1" ]]; then :
+elif grep -qF "drm.edid_firmware=${HDMI_CONN}:edid/amona.bin" /boot/firmware/cmdline.txt 2>/dev/null; then
+    pass "Panel EDID forced on $HDMI_CONN (drm.edid_firmware)"
 else
-    fail "drm.edid_firmware=HDMI-A-1:edid/amona.bin missing from cmdline.txt — an undetected panel boots without HDMI audio"
+    fail "drm.edid_firmware=${HDMI_CONN}:edid/amona.bin missing from cmdline.txt — an undetected panel boots without HDMI audio"
     echo "       Fix: re-run setup.sh"
 fi
-if lsinitramfs /boot/firmware/initramfs8 2>/dev/null | grep -q 'firmware/edid/amona\.bin$'; then
+if [[ "$PANEL_RESET" != "1" ]]; then :
+elif lsinitramfs /boot/firmware/initramfs8 2>/dev/null | grep -q 'firmware/edid/amona\.bin$'; then
     pass "Panel EDID present in the initramfs"
 else
     fail "Panel EDID missing from /boot/firmware/initramfs8 — drm.edid_firmware fails at boot"
     echo "       Fix: re-run setup.sh (installs the initramfs hook), or: sudo update-initramfs -u -k all"
 fi
 
-# Live display output: the panel's connector must be connected, have an EDID
-# and be driven by a CRTC ("enabled"). With the connector forced on (video=...D)
-# "connected" is always true, so "enabled" + EDID are what catch a frame that
-# has stopped driving the panel — the "No signal" case.
+# Live display output: the panel's connector (this frame's port, from the HAL —
+# a panel on "hdmi_connector: auto" is found on whichever port it is) must be
+# connected, have an EDID and be driven by a CRTC ("enabled"). With the connector
+# forced on (video=...D) "connected" is always true, so "enabled" + EDID are what
+# catch a frame that has stopped driving the panel — the "No signal" case.
 DRM_CONN=""
-for c in /sys/class/drm/card*-HDMI-A-1; do [[ -d "$c" ]] && DRM_CONN="$c"; done
+for c in /sys/class/drm/card*-"$HDMI_CONN"; do [[ -d "$c" ]] && DRM_CONN="$c"; done
 if [[ -z "$DRM_CONN" ]]; then
-    fail "No HDMI-A-1 connector in /sys/class/drm — display driver not loaded, the panel shows \"No signal\""
+    fail "No $HDMI_CONN connector in /sys/class/drm — display driver not loaded, the panel shows \"No signal\""
     echo "       Diagnose: bash $APP_DIR/tools/hdmi-diag.sh"
 else
     C_STATUS=$(cat "$DRM_CONN/status" 2>/dev/null)
     C_ENABLED=$(cat "$DRM_CONN/enabled" 2>/dev/null)
     C_EDID=$(wc -c < "$DRM_CONN/edid" 2>/dev/null || echo 0)
     if [[ "$C_STATUS" == "connected" && "$C_ENABLED" == "enabled" && "${C_EDID:-0}" -gt 0 ]]; then
-        pass "Display output live on HDMI-A-1 (connected, enabled, EDID $C_EDID bytes)"
+        pass "Display output live on $HDMI_CONN (connected, enabled, EDID $C_EDID bytes)"
     else
-        fail "Display not being driven: HDMI-A-1 status=${C_STATUS:-?} enabled=${C_ENABLED:-?} EDID=${C_EDID:-0} bytes — the panel likely shows \"No signal\""
+        fail "Display not being driven: $HDMI_CONN status=${C_STATUS:-?} enabled=${C_ENABLED:-?} EDID=${C_EDID:-0} bytes — the panel likely shows \"No signal\""
         echo "       Diagnose: bash $APP_DIR/tools/hdmi-diag.sh"
     fi
 fi
@@ -241,18 +269,22 @@ else
     warn "consoleblank=0 missing from cmdline.txt — screen may blank unexpectedly"
 fi
 
-# Branded boot splash — Plymouth's pix theme swapped for the AmonaVision logo
-PLY_SPLASH=/usr/share/plymouth/themes/pix/splash.png
-if [[ -f "$APP_DIR/assets/logo.png" ]] && [[ -f "$PLY_SPLASH" ]] \
-   && cmp -s "$APP_DIR/assets/logo.png" "$PLY_SPLASH"; then
-    pass "Boot splash branded (Plymouth pix theme = assets/logo.png)"
+# Boot screen: Plymouth's "amonavision" theme (logo + spinner, setup.sh Step 3c),
+# with this checkout's logo, and the kernel asked to show it
+PLY_THEME=$(plymouth-set-default-theme 2>/dev/null)
+if [[ "$PLY_THEME" == "amonavision" ]] \
+   && cmp -s "$APP_DIR/assets/logo.png" /usr/share/plymouth/themes/amonavision/logo.png \
+   && grep -qwF "splash" /boot/firmware/cmdline.txt 2>/dev/null; then
+    pass "Boot screen: Plymouth theme amonavision (logo + spinner)"
 else
-    warn "Boot splash not branded (Plymouth pix theme still stock, or logo.png missing)"
+    warn "Boot screen not set up (Plymouth theme '${PLY_THEME:-none}', or its logo is stale, or no 'splash' in cmdline.txt)"
     echo "       Fix: re-run setup.sh"
 fi
 
 # Touchscreen HID quirk (prevents "Failed to get evdev touchscreen name" crash)
-if grep -qF "usbhid.quirks=0x0484:0x5750:0x0004" /boot/firmware/cmdline.txt 2>/dev/null; then
+# — the LCDwiki panel's own USB touch controller
+if [[ "$PANEL_RESET" != "1" ]]; then :
+elif grep -qF "usbhid.quirks=0x0484:0x5750:0x0004" /boot/firmware/cmdline.txt 2>/dev/null; then
     pass "Touchscreen USB HID quirk present (prevents kmsdrm evdev crash)"
 else
     warn "usbhid.quirks missing — display's touch controller can crash pygame's kmsdrm init"
@@ -313,8 +345,18 @@ else
     fail "Cannot read CPU temperature — /sys/class/thermal/thermal_zone0/temp missing"
 fi
 
-# PWM overlay
-if [[ -f /boot/firmware/config.txt ]] && grep -qF "dtoverlay=pwm,pin=18,func=2" /boot/firmware/config.txt; then
+# PWM overlay (the fan) — only on a frame with a fan (device.conf fan = pwm, the
+# default). With fan = none GPIO18 is free, and on a frame with the I2S mic it is
+# the mic's clock: then a live PWM overlay on it is the problem.
+PWM_LINE='^[[:space:]]*dtoverlay=pwm,pin=18,func=2'
+if [[ "$HAS_FAN" != "1" ]]; then
+    if grep -qE "$PWM_LINE" /boot/firmware/config.txt 2>/dev/null; then
+        warn "PWM fan overlay on GPIO18 active although device.conf says fan = none (GPIO18 may be the I2S mic's clock)"
+        echo "       Fix: comment out 'dtoverlay=pwm,pin=18,func=2' in /boot/firmware/config.txt and reboot"
+    else
+        pass "No fan on this frame (device.conf fan = none) — GPIO18 left free"
+    fi
+elif [[ -f /boot/firmware/config.txt ]] && grep -qE "$PWM_LINE" /boot/firmware/config.txt; then
     pass "PWM overlay in config.txt"
     if [[ -d /sys/class/pwm/pwmchip0 ]]; then
         pass "PWM chip accessible at /sys/class/pwm/pwmchip0"
@@ -344,7 +386,9 @@ fi
 hdr "SERVICES"
 # ═══════════════════════════════════════════════════════════════════════════════
 
-for svc in amonavision fan-control smbd nmbd tailscaled; do
+SERVICES="amonavision smbd nmbd tailscaled"
+[[ "$HAS_FAN" == "1" ]] && SERVICES="amonavision fan-control smbd nmbd tailscaled"
+for svc in $SERVICES; do
     enabled=$(systemctl is-enabled "$svc" 2>/dev/null || echo "not-found")
     active=$(systemctl is-active  "$svc" 2>/dev/null || echo "inactive")
     if [[ "$enabled" == "enabled" ]] && [[ "$active" == "active" ]]; then
@@ -452,8 +496,8 @@ fi
 # checkable once PipeWire is up — the socket check above warns otherwise).
 if [[ -S "$PULSE_SOCK" ]]; then
     DEF_SINK=$(pwctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node\.name = "\(.*\)"/\1/p' | head -1)
-    HDMI_JACK=$(amixer -c vc4hdmi0 cget iface=CARD,name='HDMI Jack' 2>/dev/null | grep -oE 'values=(on|off)')
-    if [[ "$DEF_SINK" == alsa_output.platform-fef00700.hdmi.* ]]; then
+    HDMI_JACK=$(amixer -c "$HDMI_ALSA_CARD" cget iface=CARD,name='HDMI Jack' 2>/dev/null | grep -oE 'values=(on|off)')
+    if [[ "$DEF_SINK" =~ $HDMI_SINK_RE ]]; then
         pass "Default audio output is the panel's HDMI ($DEF_SINK)"
     elif [[ "$HDMI_JACK" == "values=off" ]]; then
         warn "Panel reports no HDMI connection (off/unplugged) — HDMI audio unavailable until it's back"
@@ -548,6 +592,9 @@ else
     echo "       Fix: re-run setup.sh"
 fi
 
+if [[ "$HAS_4G" != "1" ]]; then
+    pass "Wi-Fi only (device.conf net = wifi) — no 4G dongle expected"
+else   # ── 4G dongle checks (to the matching "fi  # 4G" below; not re-indented: embedded Python) ──
 # 4G dongle — this unit's PRIMARY link at the deployment site, which has no
 # Wi-Fi at all (Wi-Fi is only the fallback, for testing/maintenance somewhere
 # that has it — see setup.sh Step 8b/8c). Verify it's both reachable and
@@ -649,6 +696,7 @@ print("|".join(str(d.get(k, "")) for k in
         pass "4G has no internet right now — correctly fell back to $ACTUAL_DEV"
     fi
 fi
+fi  # 4G (HAS_4G)
 
 # The dongle's dedicated profile (setup.sh Step 8c): matched by driver and
 # retrying forever — it's the only uplink at the site, NM must never give up.

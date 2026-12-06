@@ -13,6 +13,7 @@
 set -uo pipefail   # no -e: one failed check must not abort the whole script
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # repo root, whatever the user/path
+APP_USER="$(stat -c %U "$APP_DIR")"                          # the frame's user (for the ssh hint)
 ENV_FILE="$APP_DIR/.env"
 STATE_DIR=/var/lib/amonavision
 STATE_FILE="$STATE_DIR/healthcheck_state"
@@ -74,7 +75,7 @@ ${FAILS} failure(s), ${WARNS} warning(s).
 
 ${FAIL_LINES}
 
-Check with: ssh av@${MY_IP}  or the /test command in this chat."
+Check with: ssh ${APP_USER}@${MY_IP}  or the /test command in this chat."
 elif [[ "$PREV_STATUS" == "fail" ]]; then
     send_telegram "AmonaVision - recovered. Last check: 0 failures, ${WARNS} warning(s)."
 elif [[ "$LAST_HEARTBEAT_DATE" != "$TODAY" ]]; then

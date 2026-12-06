@@ -106,6 +106,10 @@ class Platform:
             # Whether this frame has a 4G dongle (device.conf net). "0" = Wi-Fi
             # only, so the liveness watchdog skips the 4G recovery/reboot ladder.
             "AV_HAS_4G": "1" if self.selection.has_4g else "0",
+            # Whether this frame has a PWM fan on GPIO18 (device.conf fan). "0" =
+            # none: setup.sh adds no PWM overlay and leaves fan-control off, and
+            # test_setup.sh doesn't expect them (GPIO18 is the I2S mic's clock).
+            "AV_HAS_FAN": "1" if self.selection.has_fan else "0",
         }
         env.update(self.audio.shell_env())
         # Sound goes out of the same HDMI port as the picture.
