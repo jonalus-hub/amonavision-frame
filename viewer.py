@@ -81,6 +81,10 @@ SETUP_COMBO_SECONDS = 10.0
 # ...and the two presses must start within this many seconds of each other, so a
 # button whose release got lost (a flaky board) can't pair with a later press.
 SETUP_COMBO_PAIR_SECONDS = 3.0
+# Holding PLAY this long locks the slideshow on what is on screen (no auto-advance,
+# a padlock bottom-left); holding it again unlocks. A short press still plays /
+# stops, on release, so a long press never starts a video first.
+PLAY_LOCK_SECONDS = 5.0
 # When set-up ends, "Connected to <network>" stays on screen this long; the
 # daemon's note of it is only used while it is this fresh (not a stale one at start-up)
 SETUP_CONNECTED_SECONDS = 8.0
@@ -520,6 +524,16 @@ class ViewerApp:
         self.slideshow_interval = SETTINGS['slideshow_interval']  # Seconds before moving to the next photo
         self.slide_start_time = time.time()
 
+        # --- Slideshow lock (hold PLAY for PLAY_LOCK_SECONDS) ---
+        self._slideshow_locked = False
+        self._play_down_since: float | None = None   # monotonic time PLAY went down
+        self._play_hold_fired = False                # this press already toggled the lock
+        self._play_pin: int | None = None            # PLAY's GPIO pin, to check a long press
+        # Time on screen while locked doesn't count for the scoring (dwell): what has
+        # piled up for the session on screen, and since when it is locked now.
+        self._locked_dwell = 0.0
+        self._locked_since: float | None = None
+
         # --- Linked reply state ---
         self.current_telegram_msg_id = None   # message_id of the original message
         self.current_telegram_chat_id = None  # chat_id of the original chat
@@ -589,7 +603,7 @@ class ViewerApp:
 
     def _load_icons(self):
         icons_dir = PROJECT_ROOT / "assets" / "icons"
-        for name in ("rec", "voice", "no_voice", "sending", "sent", "photo", "video"):
+        for name in ("rec", "voice", "no_voice", "sending", "sent", "photo", "video", "lock"):
             path = icons_dir / f"{name}.png"
             if path.exists():
                 try:
@@ -620,6 +634,7 @@ class ViewerApp:
                 hal.Action.NEXT.value: SETTINGS['pin_next'],
             })
             gpio_mapping = {pin: ACTION_KEYS[action] for pin, action in pin_actions.items()}
+            self._play_pin = next((pin for pin, action in pin_actions.items() if action is hal.Action.PLAY), None)
 
             configured_count = 0
             for pin, key in gpio_mapping.items():
@@ -680,9 +695,10 @@ class ViewerApp:
         # New session on screen -> back to the "Play" hint.
         self._current_played = False
 
-        # Record dwell time for the session we are leaving
+        # Record dwell time for the session we are leaving — minus any time it sat
+        # there locked (hold PLAY): that's not a sign of interest for the scoring
         if self.current_session:
-            dwell = time.time() - self._session_display_start
+            dwell = time.time() - self._session_display_start - self._locked_seconds()
             if dwell >= 1.0:
                 try:
                     self.db.record_shown(self.current_session['id'], dwell)
@@ -702,9 +718,13 @@ class ViewerApp:
 
         self._session_display_start = time.time()
         self.slide_start_time = time.time()
+        # Lock accounting starts again for the next session (still locked if it was)
+        self._locked_dwell = 0.0
+        self._locked_since = time.time() if self._slideshow_locked else None
         if not session_data:
             self.state = "IDLE"
             self.current_session = None
+            self._set_slideshow_lock(False)       # nothing left to keep on screen
             return False
 
         self.current_session = session_data
@@ -1651,15 +1671,20 @@ class ViewerApp:
         self.screen.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
 
     def _draw_media_badge(self):
-        """config.txt [Overlay] media_badge = True: a small photo or video icon in the
-        bottom-left corner says what the session on screen is (so a video's cover
-        doesn't pass for a photo)."""
-        if not SETTINGS.get('media_badge', False) or self.current_session is None:
+        """The bottom-left corner: a padlock while the slideshow is locked (hold PLAY);
+        otherwise, with config.txt [Overlay] media_badge = True, a small photo or video
+        icon saying what the session on screen is (so a video's cover doesn't pass
+        for a photo)."""
+        if self.current_session is None:
             return
-        if not (self.video_path or self.current_image):
+        if self._slideshow_locked:
+            name = 'lock'
+        elif SETTINGS.get('media_badge', False) and (self.video_path or self.current_image):
+            name = 'video' if self.video_path else 'photo'
+        else:
             return
         ui = self._ui
-        icon = self._scaled_icon('video' if self.video_path else 'photo', ui.media_badge_icon)
+        icon = self._scaled_icon(name, ui.media_badge_icon)
         if icon is None:
             return
         d, m = ui.media_badge_size, ui.media_badge_margin
@@ -1928,17 +1953,10 @@ class ViewerApp:
         if self.state == "SPLASH":
             pass  # ignore all input during startup screen
         elif key == pygame.K_SPACE:
-            if self.state == "WAITING_ACTION":
-                if not self.audio_path and not self.video_path:
-                    self._no_voice_flash_time = time.time()
-                else:
-                    self.play_current_media()
-            elif self.state == "PLAYING":
-                if self._audio_available:
-                    pygame.mixer.music.stop()
-                self._close_video_player()
-                self.state = "WAITING_ACTION"
-                self.slide_start_time = time.time()
+            # Acts on release (_on_key_up): a short press plays / stops, a press held
+            # PLAY_LOCK_SECONDS toggles the slideshow lock (_check_play_hold) instead.
+            self._play_down_since = time.monotonic()
+            self._play_hold_fired = False
 
         elif key == pygame.K_r:
             if not self.is_recording and self.state in ("WAITING_ACTION", "PLAYING"):
@@ -1972,8 +1990,76 @@ class ViewerApp:
 
     def _on_key_up(self, key):
         self._setup_key_up(key)
+        if key == pygame.K_SPACE and self._play_down_since is not None:
+            self._play_down_since = None
+            if not self._play_hold_fired:      # a short press: the usual play / stop
+                self._play_pressed()
         if key == pygame.K_r and self.is_recording:
             self.stop_recording()
+
+    def _play_pressed(self):
+        """PLAY (a short press): play what is on screen, or stop what is playing."""
+        if self.state == "WAITING_ACTION":
+            if not self.audio_path and not self.video_path:
+                self._no_voice_flash_time = time.time()
+            else:
+                self.play_current_media()
+        elif self.state == "PLAYING":
+            self._stop_playback()
+
+    def _stop_playback(self):
+        if self._audio_available:
+            pygame.mixer.music.stop()
+        self._close_video_player()
+        self.state = "WAITING_ACTION"
+        self.slide_start_time = time.time()
+
+    # ------------------------------------------------------------------
+    # Slideshow lock: hold PLAY PLAY_LOCK_SECONDS
+    # ------------------------------------------------------------------
+    def _check_play_hold(self, now: float):
+        """PLAY held down PLAY_LOCK_SECONDS: lock (or unlock) the slideshow, once per press."""
+        if self._play_down_since is None or self._play_hold_fired:
+            return
+        if now - self._play_down_since < PLAY_LOCK_SECONDS:
+            return
+        if self._play_pin is not None and HW.buttons.is_pressed(self._play_pin) is False:
+            # The pin is up: its release got lost (a flaky board), not a long press
+            logger.warning("PLAY looked held for %.0f s but its pin is up — lost release, ignored",
+                           now - self._play_down_since)
+            self._play_down_since = None
+            return
+        self._play_hold_fired = True
+        self._set_slideshow_lock(not self._slideshow_locked)
+
+    def _set_slideshow_lock(self, locked: bool):
+        if locked == self._slideshow_locked:
+            return
+        if locked:
+            if self.current_session is None or self.state not in ("WAITING_ACTION", "PLAYING"):
+                return
+            if self.state == "PLAYING":
+                self._stop_playback()           # a video stays on its cover, a photo on itself
+            self._slideshow_locked = True
+            self._locked_since = time.time()
+        else:
+            self._slideshow_locked = False
+            if self._locked_since is not None:
+                self._locked_dwell += time.time() - self._locked_since
+                self._locked_since = None
+            self.slide_start_time = time.time()   # a whole interval before it moves on
+        logger.info("Slideshow %s (PLAY held %.0f s)", "locked" if locked else "unlocked", PLAY_LOCK_SECONDS)
+        log_usage("lock" if locked else "unlock", "play", state=self.state, session=self.current_session)
+        self._needs_redraw = True
+
+    def _locked_seconds(self) -> float:
+        """How long the session on screen has been locked so far."""
+        ongoing = time.time() - self._locked_since if self._locked_since is not None else 0.0
+        return self._locked_dwell + ongoing
+
+    def _auto_advance_due(self, now: float) -> bool:
+        return (self.state in ("IDLE", "WAITING_ACTION") and not self._slideshow_locked
+                and now - self.slide_start_time > self.slideshow_interval)
 
     def run(self):
         try:
@@ -1991,13 +2077,12 @@ class ViewerApp:
                         self.load_next_valid_session()
                         self._nav_was_manual = False
 
-                    # Auto-advance in WAITING_ACTION or IDLE;
-                    # never while recording or sending
-                    if self.state in ("IDLE", "WAITING_ACTION"):
-                        if time.time() - self.slide_start_time > self.slideshow_interval:
-                            self.slide_start_time = time.time()
-                            self.load_scored_session()
-                            self._nav_was_manual = False
+                    # Auto-advance in WAITING_ACTION or IDLE; never while recording or
+                    # sending, nor while the slideshow is locked (hold PLAY)
+                    if self._auto_advance_due(time.time()):
+                        self.slide_start_time = time.time()
+                        self.load_scored_session()
+                        self._nav_was_manual = False
 
                     # Telegram /restart command — the bot writes this flag, we exit cleanly
                     if RESTART_FLAG.exists():
@@ -2040,6 +2125,7 @@ class ViewerApp:
                         self._update_brightness()
                         self._poll_setup_state()
                     self._check_setup_combo(time.monotonic())
+                    self._check_play_hold(time.monotonic())
 
                     # Nothing changes on screen while the hints sit there, so the
                     # only redraw this needs is at the shown<->hidden transition —

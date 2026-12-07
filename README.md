@@ -12,7 +12,7 @@ AmonaVision turns a Raspberry Pi into a smart photo frame driven by a Telegram b
 | MicroSD card | 16 GB minimum, A1/A2 class |
 | HDMI display | Any resolution — content is letterboxed to fit |
 | 4-pin PWM fan | Connected to BCM 18 (physical pin 12) and GND |
-| GPIO buttons | Left / Play / Record / Right (see `config.txt` for pins) |
+| GPIO buttons | Left / Play / Record / Right (see `config.txt` for pins). Hold **Play 5 s** to keep the photo (or video cover) on screen: no auto-advance, a padlock bottom-left, the arrows still work; hold it again to let the slideshow go on. Time on screen while locked doesn't count for the scoring |
 | USB 4G dongle | For internet when no Wi-Fi is available |
 
 ---
@@ -414,7 +414,7 @@ Replying `delete` to a photo/video you sent hides it from the frame (the files s
 
 ## Logs
 
-The physical buttons also have their own usage log, `app/logs/buttons.csv` (on the SD card, never rotated): one row per press (button, viewer state, session and photo/video on screen) and one per voice reply with its duration and result (`sent` / `discarded` if shorter than 1 s / `send_error` / …). `/usage` summarises it.
+The physical buttons also have their own usage log, `app/logs/buttons.csv` (on the SD card, never rotated): one row per press (button, viewer state, session and photo/video on screen), plus `lock` / `unlock` when Play is held 5 s and one per voice reply with its duration and result (`sent` / `discarded` if shorter than 1 s / `send_error` / …). `/usage` summarises it.
 
 On a deployed frame (`config.txt [System] deployed = True`) logs are stored in RAM (`/var/log` via log2ram) and synced to the SD card every 15 minutes to minimise write wear; before that they are written straight to the SD card. To read them:
 

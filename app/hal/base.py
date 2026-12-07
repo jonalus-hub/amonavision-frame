@@ -69,6 +69,12 @@ class Buttons(Component, ABC):
     def attach(self, pin: int, on_press: Callable[[], None], on_release: Callable[[], None]) -> None:
         """Watch one pin; callbacks may run in a backend thread. Raises on failure."""
 
+    def is_pressed(self, pin: int) -> bool | None:
+        """Whether the button on `pin` is down right now, read from the pin itself;
+        None if this backend can't tell. Used to tell a real long press from a lost
+        release event (a flaky board, the 2026-11 phantom presses)."""
+        return None
+
     @abstractmethod
     def close(self) -> None:
         """Release every attached pin. Raises on failure."""
