@@ -83,6 +83,8 @@ def reset():
     app._current_played = False
     app._brightness = 100
     app.is_recording = False
+    app._slideshow_locked = False
+    app._lock_notice = None
     viewer.SETTINGS['media_badge'] = False
 
 
@@ -192,6 +194,21 @@ def s_video_badge():
     app.video_path = "video.mp4"
 
 
+def s_lock_badge():
+    s_photo_badge()
+    app._slideshow_locked = True        # the padlock in place of the photo/video badge
+
+
+def s_lock_notice():
+    s_lock_badge()
+    app._lock_notice = (True, FIXED + 1)
+
+
+def s_unlock_notice():
+    s_photo_badge()
+    app._lock_notice = (False, FIXED + 1)
+
+
 def s_voice_playing():
     app.state = "PLAYING"
     app.current_image, app.img_x, app.img_y = port
@@ -209,7 +226,8 @@ def s_voice_playing_noicon():
 for fn in [s_splash, s_splash_nologo, s_idle_text, s_idle_image, s_loading_cover_badge,
            s_photo_land, s_photo_port, s_hint_play, s_hint_reply, s_recording,
            s_recording_noicon, s_recording_text, s_send_error, s_voice_playing,
-           s_voice_playing_noicon, s_sending, s_sent, s_photo_badge, s_video_badge]:
+           s_voice_playing_noicon, s_sending, s_sent, s_photo_badge, s_video_badge,
+           s_lock_badge, s_lock_notice, s_unlock_notice]:
     viewer.AUDIO_RECORDING_AVAILABLE = False
     shot(fn.__name__[2:], fn)
 
