@@ -85,6 +85,10 @@ SETUP_COMBO_PAIR_SECONDS = 3.0
 # a padlock bottom-left); holding it again unlocks. A short press still plays /
 # stops, on release, so a long press never starts a video first.
 PLAY_LOCK_SECONDS = 5.0
+# While locked, ← / → still move; after slideshow_interval without a press the frame
+# goes back to the session that was locked. Locking / unlocking says so in the middle
+# of the screen (padlock + text) for this long.
+LOCK_NOTICE_SECONDS = 3.0
 # When set-up ends, "Connected to <network>" stays on screen this long; the
 # daemon's note of it is only used while it is this fresh (not a stale one at start-up)
 SETUP_CONNECTED_SECONDS = 8.0
@@ -533,6 +537,8 @@ class ViewerApp:
         # piled up for the session on screen, and since when it is locked now.
         self._locked_dwell = 0.0
         self._locked_since: float | None = None
+        self._locked_session_id: int | None = None   # the session it was locked on
+        self._lock_notice: tuple[bool, float] | None = None   # (locked?, shown until)
 
         # --- Linked reply state ---
         self.current_telegram_msg_id = None   # message_id of the original message
@@ -603,7 +609,7 @@ class ViewerApp:
 
     def _load_icons(self):
         icons_dir = PROJECT_ROOT / "assets" / "icons"
-        for name in ("rec", "voice", "no_voice", "sending", "sent", "photo", "video", "lock"):
+        for name in ("rec", "voice", "no_voice", "sending", "sent", "photo", "video", "lock", "unlock"):
             path = icons_dir / f"{name}.png"
             if path.exists():
                 try:
@@ -1694,6 +1700,29 @@ class ViewerApp:
         self.screen.blit(disc, (x, y))
         self.screen.blit(icon, (x + (d - icon.get_width()) // 2, y + (d - icon.get_height()) // 2))
 
+    def _draw_lock_notice(self):
+        """A card in the middle of the screen for LOCK_NOTICE_SECONDS after the
+        slideshow is locked or unlocked: the padlock (closed / open) over
+        "Slideshow locked" / "Slideshow unlocked"."""
+        if self._lock_notice is None or time.time() >= self._lock_notice[1]:
+            return
+        locked = self._lock_notice[0]
+        ui = self._ui
+        font = self._get_font(ui.lock_notice_font)
+        txt = font.render("Slideshow locked" if locked else "Slideshow unlocked", True, (255, 255, 255))
+        icon = self._scaled_icon('lock' if locked else 'unlock', ui.lock_notice_icon)
+        pad, gap = ui.lock_notice_pad, ui.lock_notice_gap
+        icon_h = icon.get_height() + gap if icon else 0
+        w = max(txt.get_width(), icon.get_width() if icon else 0) + 2 * pad
+        h = icon_h + txt.get_height() + 2 * pad
+        x, y = (self.w - w) // 2, (self.h - h) // 2
+        card = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(card, (0, 0, 0, 190), (0, 0, w, h), border_radius=ui.lock_notice_radius)
+        self.screen.blit(card, (x, y))
+        if icon:
+            self.screen.blit(icon, (x + (w - icon.get_width()) // 2, y + pad))
+        self.screen.blit(txt, (x + (w - txt.get_width()) // 2, y + pad + icon_h))
+
     def _draw_send_status(self):
         """Voice reply feedback in the middle of the screen: a paper plane while it is
         being sent, a green check once sent and a red "!" if it failed (both for a
@@ -1923,6 +1952,8 @@ class ViewerApp:
 
         # Send-status overlay (drawn on top of any state)
         self._draw_send_status()
+        # "Slideshow locked / unlocked", for a few seconds after a long PLAY press
+        self._draw_lock_notice()
 
         # Wi-Fi set-up hotspot: full-screen card (set-up by buttons) or a corner card
         if self._setup_state:
@@ -2019,6 +2050,9 @@ class ViewerApp:
     # ------------------------------------------------------------------
     def _check_play_hold(self, now: float):
         """PLAY held down PLAY_LOCK_SECONDS: lock (or unlock) the slideshow, once per press."""
+        if self._lock_notice and time.time() >= self._lock_notice[1]:
+            self._lock_notice = None
+            self._needs_redraw = True
         if self._play_down_since is None or self._play_hold_fired:
             return
         if now - self._play_down_since < PLAY_LOCK_SECONDS:
@@ -2042,14 +2076,17 @@ class ViewerApp:
                 self._stop_playback()           # a video stays on its cover, a photo on itself
             self._slideshow_locked = True
             self._locked_since = time.time()
+            self._locked_session_id = self.current_session['id']
         else:
             self._slideshow_locked = False
+            self._locked_session_id = None
             if self._locked_since is not None:
                 self._locked_dwell += time.time() - self._locked_since
                 self._locked_since = None
             self.slide_start_time = time.time()   # a whole interval before it moves on
         logger.info("Slideshow %s (PLAY held %.0f s)", "locked" if locked else "unlocked", PLAY_LOCK_SECONDS)
         log_usage("lock" if locked else "unlock", "play", state=self.state, session=self.current_session)
+        self._lock_notice = (locked, time.time() + LOCK_NOTICE_SECONDS)
         self._needs_redraw = True
 
     def _locked_seconds(self) -> float:
@@ -2060,6 +2097,40 @@ class ViewerApp:
     def _auto_advance_due(self, now: float) -> bool:
         return (self.state in ("IDLE", "WAITING_ACTION") and not self._slideshow_locked
                 and now - self.slide_start_time > self.slideshow_interval)
+
+    def _lock_return_due(self, now: float) -> bool:
+        """Locked, moved away with the arrows, and left alone for a slideshow interval:
+        time to go back to the session that was locked."""
+        return (self._slideshow_locked and self.state == "WAITING_ACTION"
+                and self.current_session is not None
+                and self.current_session['id'] != self._locked_session_id
+                and now - self.slide_start_time > self.slideshow_interval)
+
+    def _return_to_locked_session(self):
+        """Back to the session the slideshow was locked on. If it is gone (deleted, or
+        its file missing) the lock has nothing left to hold: it ends and the slideshow
+        goes on from what is on screen."""
+        anchor = self._locked_session_id
+        try:
+            session = self.db.get_session_by_id(anchor)
+        except Exception as e:
+            # A passing DB error: stay locked and try again after another interval
+            logger.error("Locked session %s: could not read it back: %s", anchor, e)
+            self.slide_start_time = time.time()
+            return
+        if session is None:
+            logger.warning("Locked session %s is gone — unlocking", anchor)
+            self._set_slideshow_lock(False)
+            return
+        if self.load_session(session):
+            self._nav_was_manual = False
+            logger.info("Slideshow locked: back to session %s", anchor)
+            return
+        # load_session() has already left the screen: unlock and show the next one
+        logger.warning("Locked session %s could not be shown — unlocking", anchor)
+        self._set_slideshow_lock(False)
+        self.load_next_valid_session()
+        self._nav_was_manual = False
 
     def run(self):
         try:
@@ -2083,6 +2154,9 @@ class ViewerApp:
                         self.slide_start_time = time.time()
                         self.load_scored_session()
                         self._nav_was_manual = False
+                    # Locked, but arrowed away: back to the locked session after an interval
+                    elif self._lock_return_due(time.time()):
+                        self._return_to_locked_session()
 
                     # Telegram /restart command — the bot writes this flag, we exit cleanly
                     if RESTART_FLAG.exists():
