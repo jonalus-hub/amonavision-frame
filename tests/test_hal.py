@@ -107,6 +107,7 @@ def test_rpi4_shell_env_matches_legacy_literals():
     assert env["AV_KMSDRM_DEVICE_INDEX"] == "1"
     assert env["AV_PANEL_RESET"] == "1"   # lcdwiki needs the signal rescue
     assert env["AV_HAS_4G"] == "1"        # default: a cellular dongle is the primary link
+    assert env["AV_HAS_FAN"] == "1"       # default: a PWM fan on GPIO18
 
 
 def test_wifi_only_selection_disables_the_4g_ladder():
@@ -118,6 +119,17 @@ def test_wifi_only_selection_disables_the_4g_ladder():
     )
     assert sel.has_4g is False
     assert Platform(sel).shell_env()["AV_HAS_4G"] == "0"
+
+
+def test_fanless_selection():
+    """fan=none -> AV_HAS_FAN=0: setup.sh adds no PWM overlay and test_setup.sh expects no fan."""
+    sel = hal.Selection(
+        sbc=profiles.load_profile("sbc", "rpi4"),
+        display=profiles.load_profile("display", "hgfrtee-12.3"),
+        source="test", version="0.0.0", net="wifi", fan="none",
+    )
+    assert sel.has_fan is False
+    assert Platform(sel).shell_env()["AV_HAS_FAN"] == "0"
 
 
 def test_shell_bridge_cli(tmp_path):

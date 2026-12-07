@@ -42,6 +42,7 @@ HDMI_CONNECTOR=HDMI-A-1
 # rescue)? Default 1 (the legacy lcdwiki behaviour); the real value is read from
 # the hardware profile in Step 1c, once python3-yaml is installed.
 PANEL_RESET=1
+HAS_FAN=1   # a PWM fan on GPIO18 (device.conf fan = pwm, the default); 0 = fan = none
 
 # Install a systemd unit from the checkout, substituting this device's user and
 # path for the __APP_USER__ / __APP_DIR__ placeholders. This is what lets the
@@ -183,7 +184,8 @@ if HAL_ENV="$(cd "$SCRIPT_DIR" && python3 -m app.hal env 2>/dev/null)" && [[ -n 
     eval "$HAL_ENV"
     HDMI_CONNECTOR="${AV_HDMI_CONNECTOR:-$HDMI_CONNECTOR}"
     PANEL_RESET="${AV_PANEL_RESET:-$PANEL_RESET}"
-    ok "Hardware: $(cd "$SCRIPT_DIR" && python3 -m app.hal label 2>/dev/null || echo '?') (panel_reset=$PANEL_RESET)"
+    HAS_FAN="${AV_HAS_FAN:-$HAS_FAN}"
+    ok "Hardware: $(cd "$SCRIPT_DIR" && python3 -m app.hal label 2>/dev/null || echo '?') (panel_reset=$PANEL_RESET, fan=$HAS_FAN)"
 else
     warn "Hardware profile could not be read — using the built-in rpi4 + lcdwiki defaults."
 fi
@@ -404,7 +406,11 @@ fi
 # Adding an overlay that doesn't exist on the current firmware causes an
 # unrecoverable boot loop — the kernel panics and the Pi reboots endlessly.
 step "Configuring PWM overlay (BCM 18 / physical pin 12)..."
-if [[ -f /boot/firmware/overlays/pwm.dtbo ]]; then
+if [[ "$HAS_FAN" != "1" ]]; then
+    # device.conf fan = none: no fan, GPIO18 stays free (the I2S mic's clock on
+    # frames with the mic + buttons pHAT). An existing overlay line is left alone.
+    ok "No fan (device.conf fan = none) — no PWM overlay on GPIO18."
+elif [[ -f /boot/firmware/overlays/pwm.dtbo ]]; then
     if ! grep -qF "dtoverlay=pwm,pin=18,func=2" "$CONFIG"; then
         echo "dtoverlay=pwm,pin=18,func=2" >> "$CONFIG"
         ok "PWM overlay added to config.txt."
@@ -755,7 +761,13 @@ install_unit amonavision.service
 install_unit fan-control.service
 install_unit firstboot.service
 systemctl daemon-reload
-systemctl enable amonavision.service fan-control.service firstboot.service
+systemctl enable amonavision.service firstboot.service
+if [[ "$HAS_FAN" == "1" ]]; then
+    systemctl enable fan-control.service
+else
+    # No fan: fan_control.py would crash-loop without /sys/class/pwm/pwmchip0
+    systemctl disable --now fan-control.service 2>/dev/null || true
+fi
 ok "Services installed and enabled."
 
 # ── Step 10: User setup ───────────────────────────────────────────────────────
@@ -1025,7 +1037,9 @@ else
 fi
 
 # Services enabled
-for svc in amonavision fan-control smbd tailscaled amonavision-web; do
+SUMMARY_SERVICES="amonavision smbd tailscaled amonavision-web"
+[[ "$HAS_FAN" == "1" ]] && SUMMARY_SERVICES="amonavision fan-control smbd tailscaled amonavision-web"
+for svc in $SUMMARY_SERVICES; do
     if systemctl is-enabled "$svc" &>/dev/null; then
         ok "$svc — enabled."
     else
