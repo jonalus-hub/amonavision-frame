@@ -33,6 +33,7 @@ class Rpi4Buttons(Buttons):
         self._button_cls = None
         self._loaded = False
         self._buttons: list = []   # keep the Button objects referenced so they aren't destroyed
+        self._by_pin: dict = {}
 
     @property
     def available(self) -> bool:
@@ -58,6 +59,16 @@ class Rpi4Buttons(Buttons):
         btn.when_pressed = on_press
         btn.when_released = on_release
         self._buttons.append(btn)  # keep it alive
+        self._by_pin[pin] = btn
+
+    def is_pressed(self, pin: int) -> bool | None:
+        btn = self._by_pin.get(pin)
+        if btn is None:
+            return None
+        try:
+            return bool(btn.is_pressed)
+        except Exception:
+            return None
 
     def close(self) -> None:
         for btn in self._buttons:

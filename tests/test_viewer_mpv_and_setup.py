@@ -6,14 +6,14 @@ pygame = pytest.importorskip("pygame")
 pytest.importorskip("ffpyplayer")
 
 from app.netsetup import common  # noqa: E402
-from test_viewer_video import _mpv_first_frame, make_app, viewer_mod  # noqa: F401,E402
+from test_viewer_video import _mpv_first_frame, _press, make_app, viewer_mod  # noqa: F401,E402
 
 
 def test_combo_pressed_during_an_mpv_video_still_opens_set_up(make_app, tmp_path, monkeypatch):
     monkeypatch.setattr(common, "RUN_DIR", tmp_path / "netsetup")
     app, calls, (h,) = make_app("mpv")
     app._handoff.driver = "kmsdrm"
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)
     _mpv_first_frame(h)
     app._mpv_tick()
     # both arrows through the GPIO queue, as on the frame while mpv owns the screen
@@ -33,5 +33,5 @@ def test_full_screen_set_up_swallows_play_so_no_mpv_starts(make_app, tmp_path, m
     common.write_json(common.state_path(), {"mode": "hotspot", "reason": "manual",
                                             "ssid": "AmonaVision-1", "password": "abcd2345ef"})
     app._poll_setup_state()
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)
     assert h.cmds == [] and app.state == "WAITING_ACTION" and calls == []

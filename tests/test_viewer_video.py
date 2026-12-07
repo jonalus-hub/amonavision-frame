@@ -153,7 +153,7 @@ def _mpv_first_frame(h):
 def test_default_backend_is_ffpyplayer(make_app, viewer_mod):
     app, calls, harnesses = make_app()
     assert app._mpv_backend is None and harnesses == []
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert app.state == "PLAYING" and app._mpv is None
     p = FakeMediaPlayer.made[-1]
     assert p.path == str(VIDEO)
@@ -165,9 +165,9 @@ def test_default_backend_is_ffpyplayer(make_app, viewer_mod):
 
 def test_ffpyplayer_stop_button(make_app):
     app, calls, _ = make_app()
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     app.draw()
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert app.state == "WAITING_ACTION" and FakeMediaPlayer.made[-1].closed
 
 
@@ -175,7 +175,7 @@ def test_ffpyplayer_stop_button(make_app):
 
 def test_mpv_plays_and_returns_to_the_slideshow_at_the_end(make_app):
     app, calls, (h,) = make_app("mpv")
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert app.state == "PLAYING" and app._mpv is h.backend and app.video_player is None
     assert h.cmds[-1][-1] == str(VIDEO) and "--audio-device=pulse" in h.cmds[-1]
     assert FakeMediaPlayer.made == []
@@ -192,14 +192,14 @@ def test_mpv_plays_and_returns_to_the_slideshow_at_the_end(make_app):
 def test_paired_voice_note_mutes_mpv(make_app):
     app, calls, (h,) = make_app("mpv")
     app.audio_path = "/nonexistent/voice.wav"       # the mixer fails to load it: logged, harmless
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert "--no-audio" in h.cmds[-1]
 
 
 def test_kmsdrm_hands_the_screen_over_and_takes_it_back(make_app):
     app, calls, (h,) = make_app("mpv")
     app._handoff.driver = "kmsdrm"
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert not pygame.display.get_init(), "pygame let go of the display"
     cmd = h.cmds[-1]
     assert "--drm-device=/dev/dri/card1" in cmd and f"--drm-mode={W}x{H}" in cmd
@@ -216,7 +216,7 @@ def test_kmsdrm_hands_the_screen_over_and_takes_it_back(make_app):
 
 def test_x11_keeps_the_display_and_puts_mpv_on_top(make_app):
     app, calls, (h,) = make_app("mpv")
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert pygame.display.get_init()
     assert "--ontop" in h.cmds[-1] and not any(c.startswith("--drm-") for c in h.cmds[-1])
 
@@ -232,7 +232,7 @@ def test_every_button_during_mpv_quits_it_over_ipc_and_does_its_job(make_app, ke
     app, calls, (h,) = make_app("mpv")
     if kmsdrm:
         app._handoff.driver = "kmsdrm"
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     _mpv_first_frame(h)
     app._mpv_tick()
     calls.clear()
@@ -277,7 +277,7 @@ def test_same_buttons_same_interaction_log_with_both_backends(make_app):
 
 def test_mpv_not_installed_uses_ffpyplayer(make_app):
     app, calls, (h,) = make_app("mpv", installed=False)
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert h.cmds == [] and app._mpv is None
     assert FakeMediaPlayer.made[-1].path == str(VIDEO) and app.state == "PLAYING"
 
@@ -287,7 +287,7 @@ def test_mpv_launch_error_uses_ffpyplayer_and_gives_the_screen_back(make_app, km
     app, calls, (h,) = make_app("mpv", popen_error=OSError("exec format error"))
     if kmsdrm:
         app._handoff.driver = "kmsdrm"
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert pygame.display.get_init()
     assert app._mpv is None and FakeMediaPlayer.made[-1].path == str(VIDEO)
     assert str(VIDEO) in app._mpv_failed_videos
@@ -297,7 +297,7 @@ def test_mpv_launch_error_uses_ffpyplayer_and_gives_the_screen_back(make_app, km
 def test_mpv_failure_kills_it_recovers_the_ui_and_plays_that_video_with_ffpyplayer(make_app, failure):
     app, calls, (h,) = make_app("mpv")
     app._handoff.driver = "kmsdrm"
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     proc = h.proc
     if failure == "no_start":
         h.t += 5.5
@@ -321,19 +321,19 @@ def test_mpv_failure_kills_it_recovers_the_ui_and_plays_that_video_with_ffpyplay
     assert app.state == "WAITING_ACTION"
     # that video stays on ffpyplayer; mpv is not launched for it again
     n = len(h.cmds)
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert len(h.cmds) == n and app.video_player is not None
 
 
 def test_dimmed_screen_uses_the_shader_on_gpu_and_ffpyplayer_on_drm(make_app):
     app, calls, (h,) = make_app("mpv")
     app._brightness = 20
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     assert any(c.startswith("--glsl-shaders=") for c in h.cmds[-1])
 
     app2, _, hs = make_app("mpv", mpv_vo="drm")
     app2._brightness = 20
-    app2._on_key_down(pygame.K_SPACE)
+    _press(app2, pygame.K_SPACE, via_gpio=False)
     assert hs[-1].cmds == [] and app2.video_player is not None
 
 
@@ -354,7 +354,7 @@ def test_main_loop_keeps_beating_and_reading_buttons_during_mpv(make_app, tmp_pa
     beats = []
     real_beat = app._heartbeat.beat
     app._heartbeat.beat = lambda state: (beats.append(state), real_beat(state))
-    app._on_key_down(pygame.K_SPACE)
+    _press(app, pygame.K_SPACE, via_gpio=False)   # PLAY acts on release
     _mpv_first_frame(h)
 
     ticks = []

@@ -17,6 +17,11 @@ display = lcdwiki-10.1-h
 # Wi-Fi is the fallback) | wifi (no 4G dongle; Wi-Fi only). On 'wifi' the
 # liveness watchdog won't treat the absent dongle as a fault or reboot over it.
 net = 4g
+# Cooling: pwm (default — a 4-pin PWM fan on GPIO18 / pin 12, fan_control.py) |
+# none (no fan). Use none on frames with the I2S microphone (the mic + buttons
+# pHAT): GPIO18 is the mic's clock. setup.sh then adds no PWM overlay and leaves
+# fan-control off, and the health check doesn't expect them.
+fan = pwm
 
 # How videos are played. Leave this section out (or backend = ffpyplayer) to
 # keep the current player. Changes apply on the next start of the frame.

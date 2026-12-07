@@ -1,5 +1,5 @@
 {
- "_source": "sha256 of every UI state rendered by tests/tools/render_states.py from backup/pre-hal-2026-10-28 (945a592), before the HAL. Font rasterisation depends on the pygame/SDL build, so the test only compares when they match. | splash + splash_nologo re-rendered 2026-12-05 (boot screen: centred logo, the spinner below it at its first frame) | loading_cover_badge, recording, recording_text, voice_playing re-rendered 2026-12-05 with the new icons (assets/icons) | sending, sent, photo_badge, video_badge added 2026-12-05 (voice-reply status icons; [Overlay] media_badge)",
+ "_source": "sha256 of every UI state rendered by tests/tools/render_states.py from backup/pre-hal-2026-10-28 (945a592), before the HAL. Font rasterisation depends on the pygame/SDL build, so the test only compares when they match. | splash + splash_nologo re-rendered 2026-12-05 (boot screen: centred logo, the spinner below it at its first frame) | loading_cover_badge, recording, recording_text, voice_playing re-rendered 2026-12-05 with the new icons (assets/icons) | sending, sent, photo_badge, video_badge added 2026-12-05 (voice-reply status icons; [Overlay] media_badge) | lock_badge, lock_notice, unlock_notice added 2026-12-07 (hold Play 5 s: padlock corner badge, \"Slideshow locked / unlocked\" card)",
  "pygame": "2.5.8",
  "sdl": "2.32.10",
  "size": [
@@ -25,6 +25,9 @@
   "splash_nologo": "8df6d450b5a7cb358b9e8373af9fd9304e5912389c644f6c4bc66068380e88a3",
   "video_badge": "ec7c676038c0771eb6190734712a9afad2fa0e30244374d03b367318ad735d2c",
   "voice_playing": "6a0634462c8f8111cdadec04866325987131850b3ff434040549b8dd0550629f",
-  "voice_playing_noicon": "a75987d3ec940739a15481f71c2d28e11362eaff9b4e02303e5abbe00e844842"
+  "voice_playing_noicon": "a75987d3ec940739a15481f71c2d28e11362eaff9b4e02303e5abbe00e844842",
+  "lock_badge": "233899c0c4c7feb84bca2670095fb87285cec7c1a925b8957d6885023ede5d0a",
+  "lock_notice": "957c099943ab5bfb6bcdb9f5ec1800a486f15c3271e133f40f0d1cd83b7ac2e1",
+  "unlock_notice": "ca15ff690046644710783519f593be3fa7f66c1bae6a497fc993c84676c6d932"
  }
 }

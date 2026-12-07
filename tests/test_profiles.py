@@ -193,3 +193,26 @@ def test_label_uses_version_file():
     sel = hal.get_selection()
     version = (profiles.PROJECT_ROOT / "VERSION").read_text().strip()
     assert sel.label() == f"v{version} · rpi4 · lcdwiki-10.1-h"
+
+
+def test_device_conf_fan_defaults_to_pwm(device_conf, caplog):
+    caplog.set_level(logging.DEBUG, logger="AmonaVision.hal")
+    device_conf("[device]\ndisplay = hgfrtee-12.3\n")   # no fan key: the original frames
+    sel = hal.get_selection()
+    assert (sel.fan, sel.has_fan) == ("pwm", True)
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_device_conf_fan_none(device_conf):
+    # AmonaVision3: the I2S mic's clock is on GPIO18, where the fan's PWM would be
+    device_conf("[device]\ndisplay = hgfrtee-12.3\nnet = wifi\nfan = none\n")
+    sel = hal.get_selection()
+    assert (sel.fan, sel.has_fan, sel.net) == ("none", False, "wifi")
+
+
+def test_device_conf_fan_unknown_falls_back(device_conf, caplog):
+    device_conf("[device]\nfan = noctua\n")
+    sel = hal.get_selection()
+    assert sel.fan == "pwm"
+    assert any("fan" in r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING)
+
