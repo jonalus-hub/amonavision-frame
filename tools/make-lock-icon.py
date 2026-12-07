@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Draws assets/icons/lock.png: the padlock shown bottom-left while the slideshow is
-locked (hold PLAY). Same style as the rest of assets/icons: white lines 20 px wide
-with rounded ends on a 256 x 256 transparent canvas. Drawn 4x larger and scaled
-down, for smooth edges.
+"""Draws assets/icons/lock.png and unlock.png: the closed padlock (bottom-left while
+the slideshow is locked, and on the "Slideshow locked" card) and the open one (on
+the "Slideshow unlocked" card; hold PLAY 5 s). Same style as the rest of
+assets/icons: white lines 20 px wide with rounded ends on a 256 x 256 transparent
+canvas. Drawn 4x larger and scaled down, for smooth edges.
 
-    python3 tools/make-lock-icon.py      (needs pygame)
+    python3 tools/make-lock-icon.py [OUT_DIR]      (needs pygame)
 """
 import math
 import os
@@ -18,8 +19,7 @@ SIZE, SS, STROKE = 256, 4, 20
 WHITE = (255, 255, 255, 255)
 
 
-def main(out: Path) -> None:
-    pygame.init()
+def draw(out: Path, open_: bool) -> None:
     k = SS
     big = pygame.Surface((SIZE * k, SIZE * k), pygame.SRCALPHA)
 
@@ -36,10 +36,17 @@ def main(out: Path) -> None:
     outer = pygame.Rect((left - STROKE / 2) * k, (top - STROKE / 2) * k,
                         (right - left + STROKE) * k, (bottom - top + STROKE) * k)
     pygame.draw.rect(big, WHITE, outer, width=STROKE * k, border_radius=int((radius + STROKE / 2) * k))
-    # Shackle: two legs and a half circle over the top
+    # Shackle: two legs and a half circle over the top. Open: lifted, its right
+    # leg out of the body
     cx, cy, r = 128, 84, 46
-    line(cx - r, top, cx - r, cy)
-    line(cx + r, top, cx + r, cy)
+    if open_:
+        lift = 30
+        cy -= lift
+        line(cx - r, top, cx - r, cy)
+        line(cx + r, cy, cx + r, cy + 22)
+    else:
+        line(cx - r, top, cx - r, cy)
+        line(cx + r, top, cx + r, cy)
     for i in range(181):
         a = math.radians(180 + i)
         dab(cx + r * math.cos(a), cy + r * math.sin(a))
@@ -52,5 +59,11 @@ def main(out: Path) -> None:
     print(f"wrote {out}")
 
 
+def main(out_dir: Path) -> None:
+    pygame.init()
+    draw(out_dir / "lock.png", open_=False)
+    draw(out_dir / "unlock.png", open_=True)
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "assets" / "icons" / "lock.png")
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "assets" / "icons")

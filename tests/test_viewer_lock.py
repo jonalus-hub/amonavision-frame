@@ -1,6 +1,9 @@
 """Holding PLAY for 5 s locks the slideshow on what is on screen.
 
-- No auto-advance while locked; ← / → still move, and the lock goes along.
+- No auto-advance while locked; ← / → still move, and after a slideshow interval
+  without a press the frame goes back to the session that was locked.
+- "Slideshow locked" / "Slideshow unlocked" in the middle of the screen for a few
+  seconds, with the padlock closed / open.
 - A video stays on its cover: the long press doesn't start it, and stops it if it
   was playing.
 - A padlock bottom-left, where the photo/video badge goes.
@@ -16,8 +19,8 @@ import pytest
 pygame = pytest.importorskip("pygame")
 pytest.importorskip("ffpyplayer")
 
-from test_viewer_video import (OTHER, FakeMediaPlayer, _mpv_first_frame, _press, make_app,  # noqa: F401,E402
-                               viewer_mod)
+from test_viewer_video import (OTHER, SESSION, W, H, FakeMediaPlayer, _mpv_first_frame, _press,  # noqa: F401,E402
+                               make_app, viewer_mod)
 
 
 def hold_play(app, seconds, gpio=False):
@@ -90,13 +93,138 @@ def test_holding_again_unlocks_and_the_slideshow_moves_on(make_app, viewer_mod):
     assert app._auto_advance_due(time.time() + app.slideshow_interval + 1)
 
 
-def test_arrows_still_move_and_the_lock_goes_along(make_app, viewer_mod):
-    app, calls, _ = make_app()
+@pytest.fixture
+def photo_session(tmp_path):
+    """The locked session as the database gives it back: a photo with a real file."""
+    img = tmp_path / "locked.png"
+    surf = pygame.Surface((80, 60))
+    surf.fill((200, 40, 40))
+    pygame.image.save(surf, str(img))
+    return {"id": 1, "type": "PHOTO", "status": "READ",
+            "files": [{"file_path": str(img), "file_type": "IMAGE"}]}
+
+
+def lock(app, viewer_mod):
     hold_play(app, viewer_mod.PLAY_LOCK_SECONDS + 0.1)
     release_play(app)
+    assert app._slideshow_locked
+
+
+def test_arrows_move_then_it_goes_back_to_the_locked_session(make_app, viewer_mod, photo_session):
+    app, calls, _ = make_app()
+    asked = []
+    app.db.get_session_by_id = lambda sid: asked.append(sid) or dict(photo_session)
+    lock(app, viewer_mod)
     _press(app, pygame.K_RIGHT, via_gpio=False)
     assert app.current_session["id"] == OTHER["id"] and ("revisit", OTHER["id"]) in calls
     assert app._slideshow_locked and not app._auto_advance_due(time.time() + 3600)
+    # it stays where the arrows took it for a whole interval after the last press...
+    moved_at = app.slide_start_time
+    assert not app._lock_return_due(moved_at + app.slideshow_interval - 1)
+    # ...then goes back, by itself, to the session that was locked
+    assert app._lock_return_due(moved_at + app.slideshow_interval + 1)
+    app._return_to_locked_session()
+    assert asked == [1], "read back from the database (current data)"
+    assert app.current_session["id"] == 1 and app.current_image is not None
+    assert app._slideshow_locked and app.state == "WAITING_ACTION"
+    assert not app._lock_return_due(time.time() + 3600), "already there: nothing to do"
+    assert not app._auto_advance_due(time.time() + 3600)
+
+
+def test_no_going_back_while_something_plays(make_app, viewer_mod):
+    app, calls, _ = make_app()
+    lock(app, viewer_mod)
+    _press(app, pygame.K_RIGHT, via_gpio=False)
+    app.state = "PLAYING"                 # e.g. the voice note of the session arrowed to
+    assert not app._lock_return_due(time.time() + 3600)
+
+
+def test_arrowing_back_to_the_locked_session_by_hand(make_app, viewer_mod):
+    app, calls, _ = make_app()
+    lock(app, viewer_mod)
+    _press(app, pygame.K_RIGHT, via_gpio=False)
+    app.load_session(dict(SESSION))       # ← back to the locked one
+    assert app.current_session["id"] == SESSION["id"]
+    assert not app._lock_return_due(time.time() + 3600)
+
+
+def test_locked_session_deleted_meanwhile_unlocks_where_it_is(make_app, viewer_mod):
+    app, calls, _ = make_app()
+    app.db.get_session_by_id = lambda sid: None
+    lock(app, viewer_mod)
+    _press(app, pygame.K_RIGHT, via_gpio=False)
+    app._return_to_locked_session()
+    assert not app._slideshow_locked and app.current_session["id"] == OTHER["id"]
+    assert app._lock_notice[0] is False, "says it unlocked"
+    assert app._auto_advance_due(time.time() + app.slideshow_interval + 1), "the slideshow goes on"
+
+
+def test_a_db_error_keeps_it_locked_and_tries_again_later(make_app, viewer_mod):
+    app, calls, _ = make_app()
+
+    def boom(sid):
+        raise RuntimeError("database is locked")
+    app.db.get_session_by_id = boom
+    lock(app, viewer_mod)
+    _press(app, pygame.K_RIGHT, via_gpio=False)
+    app.slide_start_time -= app.slideshow_interval + 1
+    app._return_to_locked_session()
+    assert app._slideshow_locked and app.current_session["id"] == OTHER["id"]
+    assert not app._lock_return_due(time.time() + 1), "a whole interval before the next try"
+    assert app._lock_return_due(time.time() + app.slideshow_interval + 1)
+
+
+def test_locked_session_whose_file_is_gone_unlocks_and_moves_on(make_app, viewer_mod):
+    app, calls, _ = make_app()
+    app.db.get_session_by_id = lambda sid: {"id": 1, "type": "PHOTO", "status": "READ",
+                                           "files": [{"file_path": "/nonexistent/x.jpg", "file_type": "IMAGE"}]}
+    shown = []
+    app.load_next_valid_session = lambda: shown.append("next") or app.load_session(dict(OTHER))
+    lock(app, viewer_mod)
+    app.current_session = dict(OTHER)     # arrowed away
+    app._return_to_locked_session()
+    assert ("delete", 1) in calls and not app._slideshow_locked and shown == ["next"]
+
+
+def _centre(app):
+    box = pygame.Rect(W // 2 - 60, H // 2 - 60, 120, 120)
+    app.current_image.fill((90, 140, 200))
+    app.draw()
+    return pygame.image.tobytes(app.screen.subsurface(box), "RGB")
+
+
+def test_lock_and_unlock_say_so_in_the_middle(make_app, viewer_mod):
+    app, calls, _ = make_app()
+    plain = _centre(app)
+    lock(app, viewer_mod)
+    assert app._lock_notice[0] is True
+    assert app._lock_notice[1] == pytest.approx(time.time() + viewer_mod.LOCK_NOTICE_SECONDS, abs=1)
+    locked = _centre(app)
+    hold_play(app, viewer_mod.PLAY_LOCK_SECONDS + 0.1)
+    release_play(app)
+    assert app._lock_notice[0] is False
+    unlocked = _centre(app)
+    assert len({plain, locked, unlocked}) == 3, "a card in the middle, a different one each way"
+
+
+def test_the_notice_goes_away_after_a_few_seconds(make_app, viewer_mod):
+    app, calls, _ = make_app()
+    plain = _centre(app)
+    lock(app, viewer_mod)
+    app._check_play_hold(time.monotonic())
+    assert app._lock_notice is not None, "still showing"
+    app._lock_notice = (True, time.time() - 0.1)     # its time is up
+    app._needs_redraw = False
+    app._check_play_hold(time.monotonic())
+    assert app._lock_notice is None and app._needs_redraw
+    assert _centre(app) == plain
+
+
+def test_the_notice_fits_the_text(make_app, viewer_mod):
+    app, calls, _ = make_app()
+    ui = app._ui
+    font = app._get_font(ui.lock_notice_font)
+    assert font.size("Slideshow unlocked")[0] + 2 * ui.lock_notice_pad < W
 
 
 def test_locked_time_doesnt_count_for_the_scoring(make_app, viewer_mod):
