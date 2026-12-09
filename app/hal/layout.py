@@ -32,12 +32,12 @@ class Layout:
     media_badge_size: int = 44
     media_badge_icon: int = 26
     media_badge_margin: int = 24
-    # "Slideshow locked / unlocked" card in the middle (hold Play 5 s)
-    lock_notice_icon: int = 96
-    lock_notice_font: int = 44
-    lock_notice_pad: int = 28
-    lock_notice_gap: int = 14
-    lock_notice_radius: int = 24
+    # "Slideshow stopped / resumed" card in the middle (Play pressed twice)
+    stop_notice_icon: int = 96
+    stop_notice_font: int = 44
+    stop_notice_pad: int = 28
+    stop_notice_gap: int = 14
+    stop_notice_radius: int = 24
     # "No voice note" badge
     no_voice_size: int = 80
     no_voice_pad: int = 24
@@ -115,9 +115,9 @@ def overflows(layout: Layout, width: int, height: int) -> list[str]:
     check("send status", cx - s, cy - s, cx + s, cy + s)
     s = (L.no_voice_size + L.no_voice_pad) / 2
     check("no-voice badge", cx - s, cy - s, cx + s, cy + s)
-    # widest text: "Slideshow unlocked", 18 characters at ~0.55 em each
-    w = max(18 * 0.55 * L.lock_notice_font, L.lock_notice_icon) + 2 * L.lock_notice_pad
-    h = L.lock_notice_icon + L.lock_notice_gap + L.lock_notice_font + 2 * L.lock_notice_pad
+    # widest text: "Slideshow resumed", 18 characters at ~0.55 em each
+    w = max(18 * 0.55 * L.stop_notice_font, L.stop_notice_icon) + 2 * L.stop_notice_pad
+    h = L.stop_notice_icon + L.stop_notice_gap + L.stop_notice_font + 2 * L.stop_notice_pad
     check("lock notice", cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
     check("photo/video badge", L.media_badge_margin, height - L.media_badge_margin - L.media_badge_size,
           L.media_badge_margin + L.media_badge_size, height - L.media_badge_margin)
