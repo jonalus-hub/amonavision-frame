@@ -1,5 +1,5 @@
 {
-  "_source": "Pixel values hard-coded in viewer.py at backup/pre-hal-2026-10-28 (945a592), as drawn on the 1024x600 panel. compute_layout(1024, 600) must reproduce them exactly. media_badge_* (2026-12-05) are new: the photo/video corner badge. lock_notice_* (2026-12-07) are new: the \"Slideshow locked / unlocked\" card.",
+  "_source": "Pixel values hard-coded in viewer.py at backup/pre-hal-2026-10-28 (945a592), as drawn on the 1024x600 panel. compute_layout(1024, 600) must reproduce them exactly. media_badge_* (2026-12-05) are new: the photo/video corner badge. stop_notice_* (2026-12-07) are new: the \"Slideshow locked / unlocked\" card.",
   "rec_radius_base": 55,
   "rec_radius_pulse": 20,
   "rec_halo": 30,
@@ -35,9 +35,9 @@
   "media_badge_icon": 26,
   "media_badge_margin": 24,
   "media_badge_size": 44,
-  "lock_notice_icon": 96,
-  "lock_notice_font": 44,
-  "lock_notice_pad": 28,
-  "lock_notice_gap": 14,
-  "lock_notice_radius": 24
+  "stop_notice_icon": 96,
+  "stop_notice_font": 44,
+  "stop_notice_pad": 28,
+  "stop_notice_gap": 14,
+  "stop_notice_radius": 24
 }

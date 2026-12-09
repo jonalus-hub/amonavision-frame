@@ -9,7 +9,7 @@ Columns:
     timestamp     local time, "YYYY-MM-DD HH:MM:SS"
     event         "press" (a button went down), "recording" (outcome of
                   a voice reply, logged when it's known) or "lock" / "unlock"
-                  (Play held 5 s: the slideshow kept on / let go of a session)
+                  (Play pressed twice: the slideshow stopped / resumed on a session)
     button        next / previous / play / record
     state         viewer state when the button was pressed (WAITING_ACTION,
                   PLAYING, RECORDING, SPLASH)

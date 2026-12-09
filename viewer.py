@@ -81,14 +81,15 @@ SETUP_COMBO_SECONDS = 10.0
 # ...and the two presses must start within this many seconds of each other, so a
 # button whose release got lost (a flaky board) can't pair with a later press.
 SETUP_COMBO_PAIR_SECONDS = 3.0
-# Holding PLAY this long locks the slideshow on what is on screen (no auto-advance,
-# a padlock bottom-left); holding it again unlocks. A short press still plays /
-# stops, on release, so a long press never starts a video first.
-PLAY_LOCK_SECONDS = 5.0
-# While locked, ← / → still move; after slideshow_interval without a press the frame
-# goes back to the session that was locked. Locking / unlocking says so in the middle
-# of the screen (padlock + text) for this long.
-LOCK_NOTICE_SECONDS = 3.0
+# Two PLAY presses within this many seconds stop the slideshow on what is on screen
+# (no auto-advance, a pause sign bottom-left); two more resume it. A single press
+# plays / stops a video or voice note once this window has passed, so the first
+# press of a double never starts anything.
+PLAY_DOUBLE_CLICK_SECONDS = 0.4
+# While stopped, ← / → still move; after slideshow_interval without a press the frame
+# goes back to the session that was stopped. Stopping / resuming says so in the middle
+# of the screen (icon + text) for this long.
+STOP_NOTICE_SECONDS = 3.0
 # When set-up ends, "Connected to <network>" stays on screen this long; the
 # daemon's note of it is only used while it is this fresh (not a stale one at start-up)
 SETUP_CONNECTED_SECONDS = 8.0
@@ -528,17 +529,16 @@ class ViewerApp:
         self.slideshow_interval = SETTINGS['slideshow_interval']  # Seconds before moving to the next photo
         self.slide_start_time = time.time()
 
-        # --- Slideshow lock (hold PLAY for PLAY_LOCK_SECONDS) ---
-        self._slideshow_locked = False
-        self._play_down_since: float | None = None   # monotonic time PLAY went down
-        self._play_hold_fired = False                # this press already toggled the lock
-        self._play_pin: int | None = None            # PLAY's GPIO pin, to check a long press
+        # --- Slideshow stop (two quick PLAY presses) ---
+        self._slideshow_locked = False               # "stopped": held on the session on screen
+        self._play_click_at: float | None = None     # monotonic time of a PLAY press still waiting
+        self._play_down = False                      # a PLAY press that counts (not in the set-up screen)
         # Time on screen while locked doesn't count for the scoring (dwell): what has
         # piled up for the session on screen, and since when it is locked now.
         self._locked_dwell = 0.0
         self._locked_since: float | None = None
         self._locked_session_id: int | None = None   # the session it was locked on
-        self._lock_notice: tuple[bool, float] | None = None   # (locked?, shown until)
+        self._stop_notice: tuple[bool, float] | None = None   # (stopped?, shown until)
 
         # --- Linked reply state ---
         self.current_telegram_msg_id = None   # message_id of the original message
@@ -609,7 +609,7 @@ class ViewerApp:
 
     def _load_icons(self):
         icons_dir = PROJECT_ROOT / "assets" / "icons"
-        for name in ("rec", "voice", "no_voice", "sending", "sent", "photo", "video", "lock", "unlock"):
+        for name in ("rec", "voice", "no_voice", "sending", "sent", "photo", "video", "stopped", "resumed"):
             path = icons_dir / f"{name}.png"
             if path.exists():
                 try:
@@ -640,7 +640,6 @@ class ViewerApp:
                 hal.Action.NEXT.value: SETTINGS['pin_next'],
             })
             gpio_mapping = {pin: ACTION_KEYS[action] for pin, action in pin_actions.items()}
-            self._play_pin = next((pin for pin, action in pin_actions.items() if action is hal.Action.PLAY), None)
 
             configured_count = 0
             for pin, key in gpio_mapping.items():
@@ -702,7 +701,7 @@ class ViewerApp:
         self._current_played = False
 
         # Record dwell time for the session we are leaving — minus any time it sat
-        # there locked (hold PLAY): that's not a sign of interest for the scoring
+        # there stopped (Play twice): that's not a sign of interest for the scoring
         if self.current_session:
             dwell = time.time() - self._session_display_start - self._locked_seconds()
             if dwell >= 1.0:
@@ -1677,14 +1676,14 @@ class ViewerApp:
         self.screen.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
 
     def _draw_media_badge(self):
-        """The bottom-left corner: a padlock while the slideshow is locked (hold PLAY);
+        """The bottom-left corner: a pause sign while the slideshow is stopped (Play pressed twice);
         otherwise, with config.txt [Overlay] media_badge = True, a small photo or video
         icon saying what the session on screen is (so a video's cover doesn't pass
         for a photo)."""
         if self.current_session is None:
             return
         if self._slideshow_locked:
-            name = 'lock'
+            name = 'stopped'
         elif SETTINGS.get('media_badge', False) and (self.video_path or self.current_image):
             name = 'video' if self.video_path else 'photo'
         else:
@@ -1700,24 +1699,24 @@ class ViewerApp:
         self.screen.blit(disc, (x, y))
         self.screen.blit(icon, (x + (d - icon.get_width()) // 2, y + (d - icon.get_height()) // 2))
 
-    def _draw_lock_notice(self):
-        """A card in the middle of the screen for LOCK_NOTICE_SECONDS after the
-        slideshow is locked or unlocked: the padlock (closed / open) over
-        "Slideshow locked" / "Slideshow unlocked"."""
-        if self._lock_notice is None or time.time() >= self._lock_notice[1]:
+    def _draw_stop_notice(self):
+        """A card in the middle of the screen for STOP_NOTICE_SECONDS after the slideshow
+        is stopped or resumed: the pause sign / play sign over "Slideshow stopped" /
+        "Slideshow resumed"."""
+        if self._stop_notice is None or time.time() >= self._stop_notice[1]:
             return
-        locked = self._lock_notice[0]
+        stopped = self._stop_notice[0]
         ui = self._ui
-        font = self._get_font(ui.lock_notice_font)
-        txt = font.render("Slideshow locked" if locked else "Slideshow unlocked", True, (255, 255, 255))
-        icon = self._scaled_icon('lock' if locked else 'unlock', ui.lock_notice_icon)
-        pad, gap = ui.lock_notice_pad, ui.lock_notice_gap
+        font = self._get_font(ui.stop_notice_font)
+        txt = font.render("Slideshow stopped" if stopped else "Slideshow resumed", True, (255, 255, 255))
+        icon = self._scaled_icon('stopped' if stopped else 'resumed', ui.stop_notice_icon)
+        pad, gap = ui.stop_notice_pad, ui.stop_notice_gap
         icon_h = icon.get_height() + gap if icon else 0
         w = max(txt.get_width(), icon.get_width() if icon else 0) + 2 * pad
         h = icon_h + txt.get_height() + 2 * pad
         x, y = (self.w - w) // 2, (self.h - h) // 2
         card = pygame.Surface((w, h), pygame.SRCALPHA)
-        pygame.draw.rect(card, (0, 0, 0, 190), (0, 0, w, h), border_radius=ui.lock_notice_radius)
+        pygame.draw.rect(card, (0, 0, 0, 190), (0, 0, w, h), border_radius=ui.stop_notice_radius)
         self.screen.blit(card, (x, y))
         if icon:
             self.screen.blit(icon, (x + (w - icon.get_width()) // 2, y + pad))
@@ -1952,8 +1951,8 @@ class ViewerApp:
 
         # Send-status overlay (drawn on top of any state)
         self._draw_send_status()
-        # "Slideshow locked / unlocked", for a few seconds after a long PLAY press
-        self._draw_lock_notice()
+        # "Slideshow stopped / resumed", for a few seconds after two PLAY presses
+        self._draw_stop_notice()
 
         # Wi-Fi set-up hotspot: full-screen card (set-up by buttons) or a corner card
         if self._setup_state:
@@ -1971,6 +1970,8 @@ class ViewerApp:
         """A button press (GPIO or keyboard) — the same in every state and with either player."""
         if self._setup_key_down(key):
             return   # full-screen Wi-Fi set-up: only the previous + next combo counts
+        if key == pygame.K_SPACE:
+            self._play_down = True
         if self.state != "SPLASH" and key in (
             pygame.K_SPACE, pygame.K_r, pygame.K_LEFT, pygame.K_RIGHT
         ):
@@ -1983,12 +1984,6 @@ class ViewerApp:
                       state=self.state, session=self.current_session)
         if self.state == "SPLASH":
             pass  # ignore all input during startup screen
-        elif key == pygame.K_SPACE:
-            # Acts on release (_on_key_up): a short press plays / stops, a press held
-            # PLAY_LOCK_SECONDS toggles the slideshow lock (_check_play_hold) instead.
-            self._play_down_since = time.monotonic()
-            self._play_hold_fired = False
-
         elif key == pygame.K_r:
             if not self.is_recording and self.state in ("WAITING_ACTION", "PLAYING"):
                 if self.state == "PLAYING":
@@ -2021,10 +2016,9 @@ class ViewerApp:
 
     def _on_key_up(self, key):
         self._setup_key_up(key)
-        if key == pygame.K_SPACE and self._play_down_since is not None:
-            self._play_down_since = None
-            if not self._play_hold_fired:      # a short press: the usual play / stop
-                self._play_pressed()
+        if key == pygame.K_SPACE and self._play_down:
+            self._play_down = False
+            self._play_released(time.monotonic())
         if key == pygame.K_r and self.is_recording:
             self.stop_recording()
 
@@ -2046,25 +2040,32 @@ class ViewerApp:
         self.slide_start_time = time.time()
 
     # ------------------------------------------------------------------
-    # Slideshow lock: hold PLAY PLAY_LOCK_SECONDS
+    # Slideshow stop: two quick PLAY presses (PLAY_DOUBLE_CLICK_SECONDS)
     # ------------------------------------------------------------------
-    def _check_play_hold(self, now: float):
-        """PLAY held down PLAY_LOCK_SECONDS: lock (or unlock) the slideshow, once per press."""
-        if self._lock_notice and time.time() >= self._lock_notice[1]:
-            self._lock_notice = None
+    def _play_released(self, now: float):
+        """PLAY let go. A press within PLAY_DOUBLE_CLICK_SECONDS of the one before it stops
+        or resumes the slideshow. A single press waits that long (_check_play_click) first."""
+        if self._play_click_at is not None and now - self._play_click_at <= PLAY_DOUBLE_CLICK_SECONDS:
+            self._play_click_at = None
+            self._set_slideshow_lock(not self._slideshow_locked)
+        else:
+            self._play_click_at = now
+
+    def _check_play_click(self, now: float):
+        """A single PLAY press whose double-click window has passed: play / stop now."""
+        if self._stop_notice and time.time() >= self._stop_notice[1]:
+            self._stop_notice = None
             self._needs_redraw = True
-        if self._play_down_since is None or self._play_hold_fired:
-            return
-        if now - self._play_down_since < PLAY_LOCK_SECONDS:
-            return
-        if self._play_pin is not None and HW.buttons.is_pressed(self._play_pin) is False:
-            # The pin is up: its release got lost (a flaky board), not a long press
-            logger.warning("PLAY looked held for %.0f s but its pin is up — lost release, ignored",
-                           now - self._play_down_since)
-            self._play_down_since = None
-            return
-        self._play_hold_fired = True
-        self._set_slideshow_lock(not self._slideshow_locked)
+        if self._play_click_at is not None and now - self._play_click_at > PLAY_DOUBLE_CLICK_SECONDS:
+            self._play_click_at = None
+            self._play_pressed()
+
+    def _play_wait_ms(self) -> int:
+        """How long the main loop may sleep: until a waiting single press is due, else 1 s."""
+        if self._play_click_at is None:
+            return 1000
+        left = PLAY_DOUBLE_CLICK_SECONDS - (time.monotonic() - self._play_click_at)
+        return max(1, min(1000, int(left * 1000) + 1))
 
     def _set_slideshow_lock(self, locked: bool):
         if locked == self._slideshow_locked:
@@ -2084,9 +2085,9 @@ class ViewerApp:
                 self._locked_dwell += time.time() - self._locked_since
                 self._locked_since = None
             self.slide_start_time = time.time()   # a whole interval before it moves on
-        logger.info("Slideshow %s (PLAY held %.0f s)", "locked" if locked else "unlocked", PLAY_LOCK_SECONDS)
+        logger.info("Slideshow %s (PLAY pressed twice)", "stopped" if locked else "resumed")
         log_usage("lock" if locked else "unlock", "play", state=self.state, session=self.current_session)
-        self._lock_notice = (locked, time.time() + LOCK_NOTICE_SECONDS)
+        self._stop_notice = (locked, time.time() + STOP_NOTICE_SECONDS)
         self._needs_redraw = True
 
     def _locked_seconds(self) -> float:
@@ -2149,7 +2150,7 @@ class ViewerApp:
                         self._nav_was_manual = False
 
                     # Auto-advance in WAITING_ACTION or IDLE; never while recording or
-                    # sending, nor while the slideshow is locked (hold PLAY)
+                    # sending, nor while the slideshow is stopped (Play pressed twice)
                     if self._auto_advance_due(time.time()):
                         self.slide_start_time = time.time()
                         self.load_scored_session()
@@ -2199,7 +2200,7 @@ class ViewerApp:
                         self._update_brightness()
                         self._poll_setup_state()
                     self._check_setup_combo(time.monotonic())
-                    self._check_play_hold(time.monotonic())
+                    self._check_play_click(time.monotonic())
 
                     # Nothing changes on screen while the hints sit there, so the
                     # only redraw this needs is at the shown<->hidden transition —
@@ -2259,7 +2260,7 @@ class ViewerApp:
                     if animating_before:
                         events = pygame.event.get()
                     else:
-                        first_event = pygame.event.wait(timeout=1000)
+                        first_event = pygame.event.wait(timeout=self._play_wait_ms())
                         events = pygame.event.get()
                         if first_event.type != pygame.NOEVENT:
                             events.insert(0, first_event)
