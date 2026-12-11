@@ -72,3 +72,42 @@ def test_photos_fill_the_canvas(media, tmp_path, display_id, src_size):
     out = cv2.imread(str(tmp_path / "out.png"))
     cw, ch = profiles.load_profile("display", display_id).image_canvas
     assert out.shape[:2] == (ch, cw)
+
+
+def _clip(path, fps, seconds=1):
+    import imageio_ffmpeg
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "lavfi",
+                    "-i", f"testsrc=size=320x240:rate={fps}:duration={seconds}",
+                    "-pix_fmt", "yuv420p", str(path)], check=True)
+    return path
+
+
+def _fps_of(path):
+    import imageio_ffmpeg
+    err = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-i", str(path)],
+                         capture_output=True, text=True).stderr
+    import re
+    return float(re.search(r"([\d.]+) fps", err).group(1))
+
+
+@pytest.mark.parametrize("src_fps,out_fps", [(60, 30), (30, 30), (15, 15)])
+def test_transcode_caps_at_30_fps_without_raising_slower_clips(media, tmp_path, src_fps, out_fps):
+    """A 60 fps clip showed only 47 % of its frames on the Radxa A7Z: the bot
+    caps the output at 30 fps; a 15 fps clip is not padded up to 30."""
+    _, video_processor = media("lcdwiki-10.1-h")
+    src = _clip(tmp_path / f"in{src_fps}.mp4", src_fps)
+    out = tmp_path / f"out{src_fps}.mp4"
+    assert video_processor.optimize_video(src, out)
+    assert _fps_of(out) == out_fps
+
+
+def test_transcode_timeout_grows_with_the_clip(media, tmp_path):
+    """No fixed 300 s: a 60 s 1080p clip already needs ~110 s on the A7Z, so
+    a few minutes of video from any source would have been discarded."""
+    _, vp = media("lcdwiki-10.1-h")
+    assert vp.transcode_timeout_s(0) == 300
+    assert vp.transcode_timeout_s(60) == 660
+    assert vp.transcode_timeout_s(600) == 3900            # a 10-minute video
+    assert vp.transcode_timeout_s(None) == vp.TIMEOUT_UNKNOWN_S
+    assert vp.video_duration_s(_clip(tmp_path / "two.mp4", 30, seconds=2)) == pytest.approx(2.0, abs=0.1)
+    assert vp.video_duration_s(tmp_path / "missing.mp4") is None

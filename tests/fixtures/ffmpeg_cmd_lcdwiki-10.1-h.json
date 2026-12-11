@@ -1,5 +1,5 @@
 {
- "_source": "optimize_video() command line at backup/pre-hal-2026-10-28 (945a592); index 3 (the imageio-ffmpeg binary path) replaced by <ffmpeg>.",
+ "_source": "optimize_video() command line at backup/pre-hal-2026-10-28 (945a592); index 3 (the imageio-ffmpeg binary path) replaced by <ffmpeg>. 2026-12-11: + '-fpsmax 30' (cap the output at 30 fps).",
  "cmd": [
   "nice",
   "-n",
@@ -10,6 +10,8 @@
   "in.mp4",
   "-filter_complex",
   "[0:v]scale=320:180:force_original_aspect_ratio=increase,crop=320:180,boxblur=luma_radius=6,scale=1280:720[bg];[0:v]scale=1280:720:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2",
+  "-fpsmax",
+  "30",
   "-vcodec",
   "libx264",
   "-profile:v",
