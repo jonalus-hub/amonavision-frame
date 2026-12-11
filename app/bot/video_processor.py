@@ -20,11 +20,12 @@ MAX_FPS = 30
 
 # The transcode's hard timeout grows with the clip instead of a fixed 300 s, so
 # long videos (from Telegram or any other source) aren't thrown away. Measured
-# on the A7Z: 1080p takes ~1.5-1.8 s per second of video, 4K HEVC ~4 s; 6 s per
-# second leaves room for the viewer playing at the same time. The timeout still
-# exists for what it was added for: a corrupt file that makes ffmpeg hang.
+# on the A7Z with the frame running: 1080p takes ~2.3 s per second of video,
+# 4K HEVC ~6.8 s (2 decoder threads, see below; 83 C, no fan); 10 s per second
+# leaves room above that. The timeout still exists for what it was added for:
+# a corrupt file that makes ffmpeg hang.
 TIMEOUT_BASE_S = 300
-TIMEOUT_PER_VIDEO_S = 6
+TIMEOUT_PER_VIDEO_S = 10
 TIMEOUT_UNKNOWN_S = 1800   # duration unreadable: generous, but still bounded
 
 # Decoding more than 1080p with ffmpeg's default threading (one frame per core,

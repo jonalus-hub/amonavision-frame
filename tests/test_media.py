@@ -106,8 +106,10 @@ def test_transcode_timeout_grows_with_the_clip(media, tmp_path):
     a few minutes of video from any source would have been discarded."""
     _, vp = media("lcdwiki-10.1-h")
     assert vp.transcode_timeout_s(0) == 300
-    assert vp.transcode_timeout_s(60) == 660
-    assert vp.transcode_timeout_s(600) == 3900            # a 10-minute video
+    assert vp.transcode_timeout_s(60) == 900
+    assert vp.transcode_timeout_s(600) == 6300            # a 10-minute video
+    # 4K HEVC took 6.8 s per second of video on the A7Z with the frame running
+    assert vp.transcode_timeout_s(300) > 300 * 6.8
     assert vp.transcode_timeout_s(None) == vp.TIMEOUT_UNKNOWN_S
     assert vp.video_duration_s(_clip(tmp_path / "two.mp4", 30, seconds=2)) == pytest.approx(2.0, abs=0.1)
     assert vp.video_duration_s(tmp_path / "missing.mp4") is None
