@@ -513,6 +513,7 @@ class ViewerApp:
         self._brightness = 100
         self._brightness_file = Path("app/brightness.json")
         self._brightness_mtime = 0.0
+        self._brightness_data: dict | None = None   # last good read of brightness.json
         self._brightness_last_check = 0.0
 
         # --- Wi-Fi set-up hotspot (state from the set-up daemon) ---
@@ -962,13 +963,20 @@ class ViewerApp:
         except Exception:
             mtime = 0.0
 
-        data = DEFAULT
+        # Re-read only when the file changed, but keep using what was read: this
+        # used to fall back to DEFAULT on every check after the first, so a
+        # /brightness change lasted ~2 s and the screen went back to 100 %.
         if mtime != self._brightness_mtime:
-            self._brightness_mtime = mtime
-            try:
-                data = {**DEFAULT, **json.loads(self._brightness_file.read_text())}
-            except Exception:
-                pass
+            if mtime == 0.0:                       # no file: the defaults
+                self._brightness_data = None
+                self._brightness_mtime = mtime
+            else:
+                try:
+                    self._brightness_data = {**DEFAULT, **json.loads(self._brightness_file.read_text())}
+                    self._brightness_mtime = mtime
+                except Exception:
+                    pass   # e.g. read mid-write: keep the last good values, retry next check
+        data = self._brightness_data or DEFAULT
 
         if data.get("auto"):
             now = datetime.now().strftime("%H:%M")
