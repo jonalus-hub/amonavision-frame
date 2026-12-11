@@ -29,10 +29,15 @@ TIMEOUT_UNKNOWN_S = 1800   # duration unreadable: generous, but still bounded
 
 # Decoding more than 1080p with ffmpeg's default threading (one frame per core,
 # 8 on the A7Z) keeps many full-size frames in memory: a 4K transcode peaked at
-# 468 MB (H.264) / 568 MB (HEVC). With the frame running, that filled RAM and
-# swap and the board reset (2026-12-11). Above 1080p the decoder gets 2 threads:
-# slower, which the duration-based timeout absorbs, but far less memory.
+# ~500-600 MB. With the frame running, that filled RAM and swap and the board
+# reset (2026-12-11). Measured on the A7Z (4 s of 4K, ffmpeg alone):
+#   default             HEVC 597 MB   H.264 505 MB
+#   decoder 2 threads        351 MB         347 MB
+#   + rc-lookahead=10        298 MB         297 MB   (same speed)
+# So above 1080p: 2 decoder threads and a shorter x264 lookahead. 1080p and
+# below keep the exact previous command.
 DECODE_THREADS_ABOVE_1080P = 2
+X264_PARAMS_ABOVE_1080P = "rc-lookahead=10"
 _1080P_PIXELS = 1920 * 1088
 
 _DURATION = re.compile(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)")
@@ -58,11 +63,18 @@ def video_duration_s(path: str | Path) -> float | None:
     return probe_video(path)[0]
 
 
+def _above_1080p(size: tuple[int, int] | None) -> bool:
+    return bool(size) and size[0] * size[1] > _1080P_PIXELS
+
+
 def decoder_args(size: tuple[int, int] | None) -> list[str]:
     """Input options for the decoder: fewer threads above 1080p (see above)."""
-    if size and size[0] * size[1] > _1080P_PIXELS:
-        return ["-threads", str(DECODE_THREADS_ABOVE_1080P)]
-    return []
+    return ["-threads", str(DECODE_THREADS_ABOVE_1080P)] if _above_1080p(size) else []
+
+
+def encoder_args(size: tuple[int, int] | None) -> list[str]:
+    """Extra x264 options above 1080p: a shorter lookahead (see above)."""
+    return ["-x264-params", X264_PARAMS_ABOVE_1080P] if _above_1080p(size) else []
 
 
 def transcode_timeout_s(duration_s: float | None) -> int:
@@ -99,7 +111,7 @@ def optimize_video(input_path: str | Path, output_path: str | Path) -> bool:
         "-vcodec", "libx264", "-profile:v", "main", "-level", "4.0",
         "-pix_fmt", "yuv420p",
         "-acodec", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
-        "-preset", "fast", "-crf", "23",
+        "-preset", "fast", "-crf", "23", *encoder_args(size),
         "-movflags", "+faststart",
         "-threads", "4",
         output_str
@@ -107,7 +119,7 @@ def optimize_video(input_path: str | Path, output_path: str | Path) -> bool:
 
     logger.info(f"Starting video optimization: {input_str} -> {output_str} "
                 f"(duration {duration if duration is None else round(duration, 1)} s, "
-                f"size {size}, timeout {timeout} s, decoder {decoder_args(size) or 'default threads'})")
+                f"size {size}, timeout {timeout} s, big-input options {decoder_args(size) + encoder_args(size) or 'none'})")
     try:
         with _transcode_lock:
             # Hard timeout: there is only one background worker thread processing

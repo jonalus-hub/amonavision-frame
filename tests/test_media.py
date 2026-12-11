@@ -115,7 +115,7 @@ def test_transcode_timeout_grows_with_the_clip(media, tmp_path):
 
 @pytest.mark.parametrize("size,threads", [((3840, 2160), ["-threads", "2"]), ((2560, 1440), ["-threads", "2"]),
                                           ((1920, 1080), []), ((1080, 1920), []), (None, [])])
-def test_decoder_gets_fewer_threads_above_1080p(media, monkeypatch, size, threads):
+def test_big_inputs_get_fewer_decoder_threads_and_a_shorter_lookahead(media, monkeypatch, size, threads):
     """A 4K transcode with default decoder threading peaked at 568 MB and, with the
     frame running, made the Radxa A7Z reset (2026-12-11)."""
     _, vp = media("lcdwiki-10.1-h")
@@ -133,3 +133,7 @@ def test_decoder_gets_fewer_threads_above_1080p(media, monkeypatch, size, thread
     i = cmd.index("-i")
     assert cmd[cmd.index("-y") + 1:i] == threads     # input (decoder) options only
     assert cmd[-3:-1] == ["-threads", "4"]            # the encoder's threads are unchanged
+    big = bool(threads)
+    assert ("-x264-params" in cmd) is big             # shorter lookahead only above 1080p
+    if big:
+        assert cmd[cmd.index("-x264-params") + 1] == "rc-lookahead=10"
