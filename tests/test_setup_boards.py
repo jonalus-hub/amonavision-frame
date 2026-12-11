@@ -51,3 +51,9 @@ def test_screen_is_freed_for_the_viewer_on_any_board():
 def test_samba_share_is_for_the_installing_user():
     assert "valid users = ${APP_USER}" in SETUP
     assert not re.search(r"^valid users = av$", SETUP, re.M)
+
+
+def test_frame_user_can_read_a_usb_keyboard():
+    """/dev/input/event* is root:input 0660; without the group SDL sees no keys
+    (Radxa A7Z, 2026-12-11). The Pi Imager's user already had it."""
+    assert 'usermod -aG input "$APP_USER"' in SETUP

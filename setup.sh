@@ -871,7 +871,11 @@ ok "Services installed and enabled."
 step "Configuring user $APP_USER..."
 loginctl enable-linger "$APP_USER"
 usermod -aG video "$APP_USER" 2>/dev/null || true
-ok "Linger enabled, added to video group."
+# input: the viewer reads a USB keyboard through SDL (evdev, /dev/input/event*,
+# root:input 0660). The Raspberry Pi Imager puts its user in this group already;
+# Radxa's image doesn't, so the keyboard did nothing on the Cubie A7Z.
+usermod -aG input "$APP_USER" 2>/dev/null || true
+ok "Linger enabled, added to the video and input groups."
 
 # ── Step 11: PipeWire user services ──────────────────────────────────────────
 step "Enabling PipeWire user services..."
