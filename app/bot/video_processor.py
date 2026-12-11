@@ -27,21 +27,42 @@ TIMEOUT_BASE_S = 300
 TIMEOUT_PER_VIDEO_S = 6
 TIMEOUT_UNKNOWN_S = 1800   # duration unreadable: generous, but still bounded
 
+# Decoding more than 1080p with ffmpeg's default threading (one frame per core,
+# 8 on the A7Z) keeps many full-size frames in memory: a 4K transcode peaked at
+# 468 MB (H.264) / 568 MB (HEVC). With the frame running, that filled RAM and
+# swap and the board reset (2026-12-11). Above 1080p the decoder gets 2 threads:
+# slower, which the duration-based timeout absorbs, but far less memory.
+DECODE_THREADS_ABOVE_1080P = 2
+_1080P_PIXELS = 1920 * 1088
+
 _DURATION = re.compile(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)")
+_SIZE = re.compile(r"Video:.*?\b(\d{2,5})x(\d{2,5})\b")
 
 
-def video_duration_s(path: str | Path) -> float | None:
-    """The clip's duration from `ffmpeg -i` (imageio-ffmpeg ships no ffprobe)."""
+def probe_video(path: str | Path) -> tuple[float | None, tuple[int, int] | None]:
+    """(duration s, (width, height)) from `ffmpeg -i` (imageio-ffmpeg ships no
+    ffprobe); None for whatever can't be read."""
     try:
         r = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-i", str(path)],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
     except Exception:
-        return None
+        return None, None
     err = r.stderr.decode("utf-8", errors="replace") if isinstance(r.stderr, bytes) else (r.stderr or "")
-    m = _DURATION.search(err)
-    if not m:
-        return None
-    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    d = _DURATION.search(err)
+    duration = int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3)) if d else None
+    v = _SIZE.search(err)
+    return duration, ((int(v.group(1)), int(v.group(2))) if v else None)
+
+
+def video_duration_s(path: str | Path) -> float | None:
+    return probe_video(path)[0]
+
+
+def decoder_args(size: tuple[int, int] | None) -> list[str]:
+    """Input options for the decoder: fewer threads above 1080p (see above)."""
+    if size and size[0] * size[1] > _1080P_PIXELS:
+        return ["-threads", str(DECODE_THREADS_ABOVE_1080P)]
+    return []
 
 
 def transcode_timeout_s(duration_s: float | None) -> int:
@@ -67,9 +88,12 @@ def optimize_video(input_path: str | Path, output_path: str | Path) -> bool:
         f"[bg][fg]overlay=(W-w)/2:(H-h)/2"
     )
 
+    duration, size = probe_video(input_str)
+    timeout = transcode_timeout_s(duration)
+
     cmd = [
         "nice", "-n", "10",
-        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-i", input_str,
+        imageio_ffmpeg.get_ffmpeg_exe(), "-y", *decoder_args(size), "-i", input_str,
         "-filter_complex", filter_complex,
         "-fpsmax", str(MAX_FPS),
         "-vcodec", "libx264", "-profile:v", "main", "-level", "4.0",
@@ -81,10 +105,9 @@ def optimize_video(input_path: str | Path, output_path: str | Path) -> bool:
         output_str
     ]
 
-    duration = video_duration_s(input_str)
-    timeout = transcode_timeout_s(duration)
     logger.info(f"Starting video optimization: {input_str} -> {output_str} "
-                f"(duration {duration if duration is None else round(duration, 1)} s, timeout {timeout} s)")
+                f"(duration {duration if duration is None else round(duration, 1)} s, "
+                f"size {size}, timeout {timeout} s, decoder {decoder_args(size) or 'default threads'})")
     try:
         with _transcode_lock:
             # Hard timeout: there is only one background worker thread processing

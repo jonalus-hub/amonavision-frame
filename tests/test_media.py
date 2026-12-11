@@ -111,3 +111,25 @@ def test_transcode_timeout_grows_with_the_clip(media, tmp_path):
     assert vp.transcode_timeout_s(None) == vp.TIMEOUT_UNKNOWN_S
     assert vp.video_duration_s(_clip(tmp_path / "two.mp4", 30, seconds=2)) == pytest.approx(2.0, abs=0.1)
     assert vp.video_duration_s(tmp_path / "missing.mp4") is None
+
+
+@pytest.mark.parametrize("size,threads", [((3840, 2160), ["-threads", "2"]), ((2560, 1440), ["-threads", "2"]),
+                                          ((1920, 1080), []), ((1080, 1920), []), (None, [])])
+def test_decoder_gets_fewer_threads_above_1080p(media, monkeypatch, size, threads):
+    """A 4K transcode with default decoder threading peaked at 568 MB and, with the
+    frame running, made the Radxa A7Z reset (2026-12-11)."""
+    _, vp = media("lcdwiki-10.1-h")
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(list(cmd))
+        probe = (f"  Duration: 00:00:10.00, start: 0.0\n    Stream #0:0: Video: hevc (Main) (hvc1 / 0x31637668), "
+                 f"yuv420p, {size[0]}x{size[1]} [SAR 1:1 DAR 16:9], 30 fps\n") if size else ""
+        return subprocess.CompletedProcess(cmd, 0, b"", probe.encode())
+
+    monkeypatch.setattr(vp.subprocess, "run", fake_run)
+    assert vp.optimize_video("in.mp4", "out.mp4")
+    cmd = calls[-1]
+    i = cmd.index("-i")
+    assert cmd[cmd.index("-y") + 1:i] == threads     # input (decoder) options only
+    assert cmd[-3:-1] == ["-threads", "4"]            # the encoder's threads are unchanged
