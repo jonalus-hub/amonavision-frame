@@ -6,6 +6,7 @@ MediaPlayer; mpv is the real MpvBackend on a fake subprocess + fake IPC
 """
 
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -136,6 +137,8 @@ def _press(app, key, via_gpio):
     else:
         app._on_key_down(key)
         app._on_key_up(key)
+    if key == pygame.K_SPACE:                 # a single PLAY press acts once its double-click window is over
+        app._check_play_click(time.monotonic() + 10)
 
 
 def _play_ffpyplayer_to_the_end(app):

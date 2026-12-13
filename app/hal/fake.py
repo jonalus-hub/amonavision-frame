@@ -36,7 +36,6 @@ class FakeButtons(Buttons):
         super().__init__(sbc)
         self.attached: dict[int, tuple[Callable[[], None], Callable[[], None]]] = {}
         self.closed = False
-        self.down: dict[int, bool] = {}     # tests: what is_pressed() reports per pin
 
     @property
     def available(self) -> bool:
@@ -51,9 +50,6 @@ class FakeButtons(Buttons):
 
     def attach(self, pin: int, on_press: Callable[[], None], on_release: Callable[[], None]) -> None:
         self.attached[pin] = (on_press, on_release)
-
-    def is_pressed(self, pin: int) -> bool | None:
-        return self.down.get(pin)
 
     def close(self) -> None:
         self.closed = True
