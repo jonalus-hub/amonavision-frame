@@ -6,6 +6,7 @@ MediaPlayer; mpv is the real MpvBackend on a fake subprocess + fake IPC
 """
 
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -136,6 +137,8 @@ def _press(app, key, via_gpio):
     else:
         app._on_key_down(key)
         app._on_key_up(key)
+    if key == pygame.K_SPACE:                 # a single PLAY press acts once its double-click window is over
+        app._check_play_click(time.monotonic() + 10)
 
 
 def _play_ffpyplayer_to_the_end(app):
@@ -376,3 +379,29 @@ def test_main_loop_keeps_beating_and_reading_buttons_during_mpv(make_app, tmp_pa
     assert (["quit"], None) in h.sent and ("revisit", 2) in calls
     hb = (tmp_path / "run" / "viewer-heartbeat").read_text().split()
     assert hb[1] == "PLAYING/mpv"
+
+
+def test_brightness_setting_sticks(make_app, tmp_path):
+    """A /brightness change used to last one 2 s check: every later check fell
+    back to the defaults (100 %), so the screen jumped back (2026-12-11)."""
+    import json, os
+    app, _, _ = make_app()
+    f = tmp_path / "brightness.json"
+    app._brightness_file = f
+    f.write_text(json.dumps({"auto": False, "level": 40}))
+    for _ in range(5):                 # the main loop checks every 2 s
+        app._update_brightness()
+        assert app._brightness == 40
+    # a read that fails (mid-write) keeps the last good level, then picks up the new one
+    f.write_text("{ not json")
+    os.utime(f, (1, 1))
+    app._update_brightness()
+    assert app._brightness == 40
+    f.write_text(json.dumps({"auto": False, "level": 70}))
+    os.utime(f, (2, 2))
+    app._update_brightness()
+    app._update_brightness()
+    assert app._brightness == 70
+    f.unlink()                         # no file: back to the defaults
+    app._update_brightness()
+    assert app._brightness == 100
