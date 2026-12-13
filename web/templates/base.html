@@ -3,68 +3,136 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{% block head %}{% endblock %}
+<meta name="theme-color" content="#121212">
 <title>AmonaVision · {% block title %}Dashboard{% endblock %}</title>
+<link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+<link rel="preload" href="{{ url_for('static', filename='fonts/plus-jakarta-sans-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
 <style>
-  :root { color-scheme: dark; }
+  /* The look of the public website (jonalus-hub/amonavision-web, css/site.css): its
+     palette, type and shapes, sized for a dashboard. The font is served by the frame
+     itself (static/fonts, SIL OFL), so the page needs no internet. */
+  @font-face {
+    font-family: "Plus Jakarta Sans";
+    src: url("{{ url_for('static', filename='fonts/plus-jakarta-sans-latin.woff2') }}") format("woff2");
+    font-weight: 400 800; font-style: normal; font-display: swap;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+  @font-face {
+    font-family: "Plus Jakarta Sans";
+    src: url("{{ url_for('static', filename='fonts/plus-jakarta-sans-latin-ext.woff2') }}") format("woff2");
+    font-weight: 400 800; font-style: normal; font-display: swap;
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  }
+  :root {
+    color-scheme: dark;
+    --bg: #121212; --bg-alt: #181818; --panel: #222222; --panel-2: #2a2a2a; --line: #333333;
+    --cream: #faf7f2; --muted: #c9c4bc; --muted-2: #a19b92;
+    --accent: #f7941d; --accent-hover: #ffb35c; --on-accent: #121212;
+    --good: #7bd88f; --good-bg: rgba(123, 216, 143, 0.14);
+    --bad: #ff8a7a;  --bad-bg: rgba(255, 138, 122, 0.14);
+    --warn: #f7c86a; --warn-bg: rgba(247, 200, 106, 0.14);
+    --font: "Plus Jakarta Sans", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --radius: 20px;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-         background: #14171c; color: #d7dde3; }
-  header { background: #1c2128; border-bottom: 1px solid #30363d; padding: .6rem 1rem;
-           display: flex; gap: .25rem 1rem; flex-wrap: wrap; align-items: center; }
-  header .brand { font-weight: 700; color: #fff; margin-right: .5rem; }
-  header a { color: #9db2c8; text-decoration: none; padding: .25rem .5rem; border-radius: 6px; }
-  header a:hover { background: #262c36; color: #fff; }
-  header a.on { background: #2f6feb33; color: #7cb3ff; }
-  main { padding: 1rem; max-width: 1200px; margin: 0 auto; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--cream); font: 400 15px/1.55 var(--font); word-spacing: 0.02em; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:hover { color: var(--accent-hover); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* Header: the site's logo and name, then the pages */
+  header { position: sticky; top: 0; z-index: 30; background: rgba(18, 18, 18, 0.92); backdrop-filter: blur(10px);
+           border-bottom: 1px solid #1f1f1f; }
+  .top-row { max-width: 1200px; margin: 0 auto; padding: 8px 16px; display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--cream); text-decoration: none;
+           font-weight: 700; font-size: 1.1rem; letter-spacing: -0.01em; margin-right: 8px; min-height: 44px; }
+  .brand:hover { color: var(--cream); }
+  .logo { width: 36px; height: 25px; flex: none; }
+  nav.pages { display: flex; flex-wrap: wrap; gap: 2px; }
+  nav.pages a { color: var(--muted); text-decoration: none; padding: 8px 12px; border-radius: 10px; font-weight: 600; font-size: 0.92rem; }
+  nav.pages a:hover { color: var(--cream); background: #1d1d1d; }
+  nav.pages a.on { color: var(--accent); background: rgba(247, 148, 29, 0.12); }
+  @media (min-width: 700px) { .top-row { padding: 8px 32px; } }
+
+  main { padding: 24px 16px 56px; max-width: 1200px; margin: 0 auto; }
   main.wide { max-width: none; }
-  h1 { font-size: 1.2rem; margin: .2rem 0 1rem; }
-  h2 { font-size: 1rem; margin: 1.4rem 0 .6rem; color: #fff; }
-  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; font-size: 13px; }
-  th, td { border: 1px solid #2b313a; padding: .35rem .5rem; text-align: left;
-           vertical-align: top; white-space: nowrap; }
-  th { background: #1c2128; position: sticky; top: 0; }
+  @media (min-width: 700px) { main { padding: 32px 32px 72px; } }
+  h1, h2, h3 { font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+  h1 { font-size: clamp(1.6rem, 3vw, 2.2rem); letter-spacing: -0.03em; margin: 0 0 20px; }
+  h2 { font-size: 1.2rem; margin: 32px 0 12px; color: var(--cream); }
+  h3 { font-size: 1rem; }
+  .muted { color: var(--muted-2); }
+  .accent { color: var(--accent); }
+
+  /* Panels: the site's cards */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border-radius: var(--radius); padding: 16px 20px; }
+  .card .k { color: var(--muted-2); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+  .card .v { font-size: 1.2rem; font-weight: 800; color: var(--cream); margin-top: 4px; word-break: break-word; letter-spacing: -0.01em; }
+
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .ok   { background: var(--good-bg); color: var(--good); }
+  .bad  { background: var(--bad-bg); color: var(--bad); }
+  .warn { background: var(--warn-bg); color: var(--warn); }
+
+  /* Tables: on a panel, with hairlines */
+  table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 8px 0 20px; font-size: 13px;
+          background: var(--panel); border-radius: 14px; overflow: hidden; }
+  th, td { padding: 8px 10px; text-align: left; vertical-align: top; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  th { background: var(--panel-2); color: var(--muted); font-weight: 700; position: sticky; top: 0; }
+  tr:last-child td { border-bottom: 0; }
   td.wrap, th.wrap { white-space: normal; word-break: break-all; }
-  tr:nth-child(even) td { background: #171b21; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem; }
-  .card { background: #1c2128; border: 1px solid #30363d; border-radius: 8px; padding: .8rem 1rem; }
-  .card .k { color: #8a97a5; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
-  .card .v { font-size: 1.15rem; font-weight: 600; color: #fff; margin-top: .15rem; word-break: break-word; }
-  .pill { display: inline-block; padding: .05rem .5rem; border-radius: 999px; font-size: 12px; }
-  .ok  { background: #1f6f3f33; color: #6fdc8c; }
-  .bad { background: #8b1a1a33; color: #ff8a8a; }
-  .warn{ background: #7a5a0033; color: #f5c451; }
-  pre { background: #0d1015; border: 1px solid #2b313a; border-radius: 8px; padding: .75rem;
-        overflow: auto; max-height: 60vh; font-size: 12px; }
+  tr:hover td { background: #262626; }
+  tr.top td { background: rgba(247, 148, 29, 0.08); }
+
+  pre { background: #0d0d0d; border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+        overflow: auto; max-height: 60vh; font: 12px/1.5 var(--mono); color: var(--muted); }
+
+  /* Buttons and fields: the site's */
+  button, input[type=submit] { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px;
+        padding: 0 18px; border: 2px solid transparent; border-radius: 12px; background: var(--accent); color: var(--on-accent);
+        font: 700 0.92rem var(--font); cursor: pointer; }
+  button:hover, input[type=submit]:hover { background: var(--accent-hover); }
+  button.ghost { background: transparent; border-color: var(--line); color: var(--cream); }
+  button.ghost:hover { border-color: var(--muted-2); background: transparent; }
+  button:disabled { background: var(--panel-2); color: var(--muted-2); cursor: default; }
   form.inline { display: inline; }
-  button, input[type=submit] { background: #2f6feb; color: #fff; border: 0; border-radius: 6px;
-        padding: .4rem .8rem; font: inherit; cursor: pointer; }
-  button.ghost { background: #30363d; }
-  button:hover { filter: brightness(1.1); }
-  input[type=text], input[type=number], textarea {
-        background: #0d1015; color: #d7dde3; border: 1px solid #30363d; border-radius: 6px;
-        padding: .35rem .5rem; font: inherit; }
-  textarea { width: 100%; }
-  label { display: block; margin: .5rem 0 .15rem; color: #8a97a5; }
-  .flash { padding: .5rem .8rem; border-radius: 6px; margin: .3rem 0; }
-  .flash.ok { background: #1f6f3f33; color: #6fdc8c; }
-  .flash.error { background: #8b1a1a33; color: #ff8a8a; }
-  .muted { color: #8a97a5; }
-  .thumb { height: 44px; border-radius: 4px; display: block; background: #0d1015; }
-  a { color: #7cb3ff; }
+  input[type=text], input[type=number], input[type=password], input[type=time], select, textarea {
+        background: var(--bg-alt); color: var(--cream); border: 1px solid var(--line); border-radius: 10px;
+        padding: 8px 10px; font: inherit; min-height: 40px; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); outline: none; }
+  input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(--accent); }
+  input[type=checkbox], input[type=radio] { width: 18px; height: 18px; vertical-align: middle; }
+  textarea { width: 100%; font-family: var(--mono); }
+  label { display: block; margin: 12px 0 4px; color: var(--muted); font-weight: 600; font-size: 0.9rem; }
+
+  .flash { padding: 10px 14px; border-radius: 12px; margin: 0 0 12px; font-weight: 600; }
+  .flash.ok { background: var(--good-bg); color: var(--good); }
+  .flash.error { background: var(--bad-bg); color: var(--bad); }
+  .thumb { height: 44px; border-radius: 8px; display: block; background: var(--bg-alt); }
 </style>
+{% block head %}{% endblock %}
 </head>
 <body>
 <header>
-  <span class="brand">AmonaVision</span>
-  {% set p = request.path %}
-  <a href="/"        class="{{ 'on' if p == '/' }}">Photos</a>
-  <a href="/status"  class="{{ 'on' if p.startswith('/status') }}">Status</a>
-  <a href="/media"   class="{{ 'on' if p.startswith('/media') }}">Media</a>
-  <a href="/db"      class="{{ 'on' if p.startswith('/db') }}">Database</a>
-  <a href="/brightness" class="{{ 'on' if p.startswith('/brightness') }}">Brightness</a>
-  <a href="/config"  class="{{ 'on' if p.startswith('/config') }}">Config</a>
-  <a href="/debug"   class="{{ 'on' if p.startswith('/debug') }}">Debug</a>
+  <div class="top-row">
+    <a class="brand" href="/" aria-label="AmonaVision">
+      <svg class="logo" viewBox="100 330 1660 1150" aria-hidden="true"><polyline points="163,1406 696,400 1220,1416 1690,408" fill="none" stroke="#FAF7F2" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/><circle cx="696" cy="1112" r="89" fill="#F7941D"/></svg>
+      <span>AmonaVision</span>
+    </a>
+    {% set p = request.path %}
+    <nav class="pages" aria-label="Pages">
+      <a href="/"        class="{{ 'on' if p == '/' }}">Photos</a>
+      <a href="/status"  class="{{ 'on' if p.startswith('/status') }}">Status</a>
+      <a href="/media"   class="{{ 'on' if p.startswith('/media') }}">Media</a>
+      <a href="/db"      class="{{ 'on' if p.startswith('/db') }}">Database</a>
+      <a href="/brightness" class="{{ 'on' if p.startswith('/brightness') }}">Brightness</a>
+      <a href="/config"  class="{{ 'on' if p.startswith('/config') }}">Config</a>
+      <a href="/debug"   class="{{ 'on' if p.startswith('/debug') }}">Debug</a>
+    </nav>
+  </div>
 </header>
 <main class="{% block main_class %}{% endblock %}">
   {% with msgs = get_flashed_messages(with_categories=true) %}

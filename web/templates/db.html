@@ -51,7 +51,7 @@
       <th>TOTAL</th><th>tickets</th><th>prob./round</th><th>views</th><th>avg. dwell</th>
     </tr>
     {% for r in scoring.rows %}
-    <tr{% if loop.first %} style="background:#1f6f3f22"{% endif %}>
+    <tr{% if loop.first %} class="top"{% endif %}>
       <td class="wrap">{{ loop.index }}</td>
       <td class="wrap"><a href="#s{{ r.id }}">#{{ r.id }}</a></td>
       <td class="wrap">{{ r.type }}</td>

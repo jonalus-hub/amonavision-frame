@@ -3,20 +3,18 @@
 {% block head %}
 <style>
   .now { display: flex; align-items: center; gap: 1rem; }
-  .now .big { font-size: 2.2rem; font-weight: 700; color: #fff; min-width: 5.5rem; }
-  .meter { flex: 1; height: 10px; background: #0d1015; border: 1px solid #30363d; border-radius: 999px; overflow: hidden; }
-  .meter span { display: block; height: 100%; background: linear-gradient(90deg, #7a5a00, #f5c451); }
+  .now .big { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.04em; color: var(--accent); min-width: 6rem; line-height: 1; }
+  .meter { flex: 1; height: 10px; background: var(--bg-alt); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .meter span { display: block; height: 100%; background: linear-gradient(90deg, #8a4f0c, var(--accent)); }
   .modes { display: flex; gap: .5rem; flex-wrap: wrap; margin: .3rem 0 .8rem; }
   .modes label { display: flex; align-items: center; gap: .4rem; margin: 0; padding: .45rem .8rem;
-                 background: #1c2128; border: 1px solid #30363d; border-radius: 8px; color: #d7dde3; cursor: pointer; }
-  .modes input { accent-color: #2f6feb; }
-  fieldset { border: 1px solid #30363d; border-radius: 8px; padding: .4rem 1rem 1rem; margin: 0 0 1rem; }
-  legend { color: #fff; padding: 0 .4rem; }
+                 background: var(--panel); border: 2px solid transparent; border-radius: 12px; color: var(--cream); font-weight: 600; cursor: pointer; }
+  .modes label:has(input:checked) { border-color: var(--accent); }
+  fieldset { background: var(--panel); border: 0; border-radius: var(--radius); padding: 12px 20px 18px; margin: 0 0 16px; }
+  legend { float: left; width: 100%; padding: 0; margin: 4px 0 0; font-weight: 800; font-size: 1.05rem; color: var(--cream); }
   .slider { display: flex; align-items: center; gap: .8rem; }
-  .slider input[type=range] { flex: 1; accent-color: #f5c451; height: 1.6rem; }
-  .slider output { min-width: 3.5rem; text-align: right; font-weight: 600; color: #fff; }
-  input[type=time] { background: #0d1015; color: #d7dde3; border: 1px solid #30363d; border-radius: 6px;
-                     padding: .35rem .5rem; font: inherit; color-scheme: dark; }
+  .slider input[type=range] { flex: 1; accent-color: var(--accent); height: 1.6rem; }
+  .slider output { min-width: 3.5rem; text-align: right; font-weight: 600; color: var(--cream); }
   .times { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .5rem 1rem; }
   .hint { font-size: 12px; margin-top: .25rem; }
 </style>
