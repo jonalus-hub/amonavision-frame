@@ -1,0 +1,26 @@
+** Drc report for amonavision-power-hat.kicad_pcb **
+** Created on 2026-12-08T08:25:33+0100 **
+
+** Found 4 DRC violations **
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(62.0000 mm, 56.0000 mm): Segment on Edge.Cuts
+    @(46.3000 mm, 54.6500 mm): Segment of J5 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(62.0000 mm, 56.0000 mm): Segment on Edge.Cuts
+    @(55.7000 mm, 54.6500 mm): Segment of J5 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(62.0000 mm, 56.0000 mm): Segment on Edge.Cuts
+    @(23.8900 mm, 56.4100 mm): Segment of J4 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(62.0000 mm, 56.0000 mm): Segment on Edge.Cuts
+    @(34.1100 mm, 53.3500 mm): Segment of J4 on F.Silkscreen
+
+** Found 0 unconnected pads **
+
+** Found 0 Footprint errors **
+
+** End of Report **
