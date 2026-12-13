@@ -107,6 +107,15 @@ try:
 except Exception:  # noqa: BLE001
     HW = None
 
+# Screen brightness rules (app/brightness.py, shared with the viewer and the bot),
+# loaded by file path for the same reason as scoring.py above.
+import importlib.util as _ilu  # noqa: E402
+
+_bspec = _ilu.spec_from_file_location("amonavision_brightness", PROJECT_ROOT / "app" / "brightness.py")
+brightness = _ilu.module_from_spec(_bspec)
+_bspec.loader.exec_module(brightness)
+BRIGHTNESS_FILE = PROJECT_ROOT / "app" / "brightness.json"   # the viewer checks it every 2 s
+
 DB_PATH = PROJECT_ROOT / "app" / "db" / "amonavision.db"
 MEDIA_ROOT = PROJECT_ROOT / "app" / "media"
 MEDIA_DIRS = ("received", "processed", "recordings", "thumbnails")
@@ -1068,6 +1077,68 @@ def config_page():
         whitelist=CONFIG_WHITELIST,
         values=current_config_values(),
         raw=read_config_text(),
+    )
+
+
+def _brightness_form(form, current: dict) -> tuple[dict, list[str]]:
+    """The posted brightness settings, merged over the current ones; and any errors."""
+    data, errors = dict(current), []
+    mode = form.get("mode", "manual")
+    if mode not in ("manual", "auto"):
+        errors.append("Mode must be manual or auto.")
+    data["auto"] = mode == "auto"
+    for key, label in (("level", "Brightness"), ("day_level", "Day brightness"),
+                       ("night_level", "Night brightness")):
+        raw = (form.get(key) or "").strip()
+        if raw == "":
+            continue                                   # not in this form: keep it
+        try:
+            value = int(raw)
+            if not 0 <= value <= 100:
+                raise ValueError
+            data[key] = value
+        except ValueError:
+            errors.append(f"{label}: a whole number from 0 to 100, not \"{raw}\".")
+    for key, label in (("day_start", "Day starts at"), ("night_start", "Night starts at")):
+        raw = (form.get(key) or "").strip()
+        if raw == "":
+            continue
+        if brightness.valid_time(raw):
+            data[key] = raw
+        else:
+            errors.append(f"{label}: a time as HH:MM, not \"{raw}\".")
+    if not errors and data["auto"] and data["day_start"] == data["night_start"]:
+        errors.append("Day and night can't start at the same time.")
+    return data, errors
+
+
+@app.route("/brightness", methods=["GET", "POST"])
+def brightness_page():
+    """The screen's brightness: one level, or a day level and a night level by time.
+    Saved to app/brightness.json; the viewer applies it within ~2 s."""
+    current = brightness.load(BRIGHTNESS_FILE)
+    if request.method == "POST":
+        data, errors = _brightness_form(request.form, current)
+        if errors:
+            for e in errors:
+                flash(e, "error")
+        else:
+            try:
+                brightness.save(data, BRIGHTNESS_FILE)
+                now = datetime.now().strftime("%H:%M")
+                flash(f"Brightness saved: {brightness.level_at(data, now)} % now. "
+                      "The frame applies it within 2 seconds.", "ok")
+            except OSError as e:
+                flash(f"Could not save the brightness: {e}", "error")
+        return redirect(url_for("brightness_page"))
+
+    now = datetime.now().strftime("%H:%M")
+    return render_template(
+        "brightness.html",
+        b=current,
+        now_level=brightness.level_at(current, now),
+        now_part=("night" if brightness.is_night(current, now) else "day") if current.get("auto") else None,
+        now=now,
     )
 
 

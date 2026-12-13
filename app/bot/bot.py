@@ -45,6 +45,7 @@ from app.bot.grouper import (
     TELEGRAM_FILE_SIZE_LIMIT,
 )
 
+from app import brightness
 from app import hal
 from app.db.database import DatabaseManager
 from app.usage_log import read_usage
@@ -398,20 +399,11 @@ async def cmd_volume(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 # ---------------------------------------------------------------------------
 # Brightness control
 # ---------------------------------------------------------------------------
-_BRIGHTNESS_DEFAULTS = {
-    "auto": False, "level": 100,
-    "day_level": 100, "night_level": 20,
-    "day_start": "07:00", "night_start": "22:00",
-}
-
 def _brightness_load() -> dict:
-    try:
-        return {**_BRIGHTNESS_DEFAULTS, **json.loads(BRIGHTNESS_FILE.read_text())}
-    except Exception:
-        return dict(_BRIGHTNESS_DEFAULTS)
+    return brightness.load(BRIGHTNESS_FILE)
 
 def _brightness_save(data: dict):
-    BRIGHTNESS_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    brightness.save(data, BRIGHTNESS_FILE)     # atomic: the viewer never reads half a file
 
 def _brightness_bar(level: int) -> str:
     filled = round(level / 10)
@@ -474,6 +466,9 @@ async def cmd_brightness(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
 
     if cmd == "schedule" and len(args) >= 3:
+        if not (brightness.valid_time(args[1]) and brightness.valid_time(args[2])):
+            await update.message.reply_text("⚠️ Usage: /brightness schedule 07:00 22:00 (HH:MM)")
+            return
         data["day_start"]   = args[1]
         data["night_start"] = args[2]
         _brightness_save(data)

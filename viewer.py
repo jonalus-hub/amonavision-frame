@@ -20,6 +20,7 @@ os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = "hide"
 import pygame
 from app import scoring as scoring_engine
 from app import bootsplash
+from app import brightness
 from app import hal
 from app.hal.layout import compute_layout
 from app.video import (DisplayHandoff, DrmTarget, FfpyplayerBackend, Heartbeat, MpvBackend,
@@ -954,9 +955,7 @@ class ViewerApp:
     # ------------------------------------------------------------------
     def _update_brightness(self):
         """Read app/brightness.json and apply dimming overlay alpha."""
-        DEFAULT = {"auto": False, "level": 100,
-                   "day_level": 100, "night_level": 20,
-                   "day_start": "07:00", "night_start": "22:00"}
+        DEFAULT = brightness.DEFAULTS
         try:
             mtime = self._brightness_file.stat().st_mtime
         except Exception:
@@ -977,19 +976,10 @@ class ViewerApp:
                     pass   # e.g. read mid-write: keep the last good values, retry next check
         data = self._brightness_data or DEFAULT
 
-        if data.get("auto"):
-            now = datetime.now().strftime("%H:%M")
-            day_start   = data.get("day_start",   "07:00")
-            night_start = data.get("night_start", "22:00")
-            # Night if before day_start or at/after night_start
-            if now >= night_start or now < day_start:
-                level = int(data.get("night_level", 20))
-            else:
-                level = int(data.get("day_level", 100))
-        else:
-            level = int(data.get("level", 100))
-
-        level = max(0, min(100, level))
+        try:
+            level = brightness.level_at(data, datetime.now().strftime("%H:%M"))
+        except (TypeError, ValueError):            # a hand-edited file with junk in it
+            level = brightness.level_at(DEFAULT, datetime.now().strftime("%H:%M"))
         if level != self._brightness:
             self._brightness = level
             if self._dim_overlay is not None:

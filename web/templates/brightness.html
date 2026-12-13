@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Brightness{% endblock %}
+{% block head %}
+<style>
+  .now { display: flex; align-items: center; gap: 1rem; }
+  .now .big { font-size: 2.2rem; font-weight: 700; color: #fff; min-width: 5.5rem; }
+  .meter { flex: 1; height: 10px; background: #0d1015; border: 1px solid #30363d; border-radius: 999px; overflow: hidden; }
+  .meter span { display: block; height: 100%; background: linear-gradient(90deg, #7a5a00, #f5c451); }
+  .modes { display: flex; gap: .5rem; flex-wrap: wrap; margin: .3rem 0 .8rem; }
+  .modes label { display: flex; align-items: center; gap: .4rem; margin: 0; padding: .45rem .8rem;
+                 background: #1c2128; border: 1px solid #30363d; border-radius: 8px; color: #d7dde3; cursor: pointer; }
+  .modes input { accent-color: #2f6feb; }
+  fieldset { border: 1px solid #30363d; border-radius: 8px; padding: .4rem 1rem 1rem; margin: 0 0 1rem; }
+  legend { color: #fff; padding: 0 .4rem; }
+  .slider { display: flex; align-items: center; gap: .8rem; }
+  .slider input[type=range] { flex: 1; accent-color: #f5c451; height: 1.6rem; }
+  .slider output { min-width: 3.5rem; text-align: right; font-weight: 600; color: #fff; }
+  input[type=time] { background: #0d1015; color: #d7dde3; border: 1px solid #30363d; border-radius: 6px;
+                     padding: .35rem .5rem; font: inherit; color-scheme: dark; }
+  .times { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .5rem 1rem; }
+  .hint { font-size: 12px; margin-top: .25rem; }
+</style>
+{% endblock %}
+{% block body %}
+<h1>Brightness</h1>
+
+<div class="card now">
+  <div class="big">{{ now_level }}&nbsp;%</div>
+  <div style="flex:1">
+    <div class="meter" aria-hidden="true"><span style="width: {{ now_level }}%"></span></div>
+    <div class="muted hint">
+      {% if b.auto %}Automatic: {{ now_part }} now ({{ now }}). Day from {{ b.day_start }}, night from {{ b.night_start }}.
+      {% else %}Manual: the same brightness all day.{% endif %}
+    </div>
+  </div>
+</div>
+
+<form method="post" id="brightness" style="margin-top:1rem">
+  <div class="modes" role="radiogroup" aria-label="Mode">
+    <label><input type="radio" name="mode" value="manual" {{ 'checked' if not b.auto }}> Manual</label>
+    <label><input type="radio" name="mode" value="auto" {{ 'checked' if b.auto }}> Automatic (day / night)</label>
+  </div>
+
+  <fieldset id="manual">
+    <legend>Manual</legend>
+    <label for="level">Brightness</label>
+    <div class="slider">
+      <input type="range" id="level" name="level" min="0" max="100" step="1" value="{{ b.level }}">
+      <output for="level">{{ b.level }} %</output>
+    </div>
+    <div class="muted hint">Applied when you let go of the slider. 0 % is a black screen.</div>
+  </fieldset>
+
+  <fieldset id="auto">
+    <legend>Automatic</legend>
+    <label for="day_level">Day brightness</label>
+    <div class="slider">
+      <input type="range" id="day_level" name="day_level" min="0" max="100" step="1" value="{{ b.day_level }}">
+      <output for="day_level">{{ b.day_level }} %</output>
+    </div>
+    <label for="night_level">Night brightness</label>
+    <div class="slider">
+      <input type="range" id="night_level" name="night_level" min="0" max="100" step="1" value="{{ b.night_level }}">
+      <output for="night_level">{{ b.night_level }} %</output>
+    </div>
+    <div class="times">
+      <div><label for="day_start">Day starts at</label>
+        <input type="time" id="day_start" name="day_start" value="{{ b.day_start }}" required></div>
+      <div><label for="night_start">Night starts at</label>
+        <input type="time" id="night_start" name="night_start" value="{{ b.night_start }}" required></div>
+    </div>
+  </fieldset>
+
+  <button type="submit">Save</button>
+  <span class="muted hint" style="margin-left:.6rem">The frame applies changes within 2 seconds.</span>
+</form>
+
+<script>
+(function () {
+  var form = document.getElementById("brightness");
+  var modes = form.querySelectorAll("input[name=mode]");
+  function mode() { return form.querySelector("input[name=mode]:checked").value; }
+  function show() {
+    document.getElementById("manual").hidden = mode() !== "manual";
+    document.getElementById("auto").hidden = mode() !== "auto";
+  }
+  modes.forEach(function (r) { r.addEventListener("change", show); });
+  form.querySelectorAll("input[type=range]").forEach(function (r) {
+    var out = form.querySelector("output[for=" + r.id + "]");
+    r.addEventListener("input", function () { out.textContent = r.value + " %"; });
+  });
+  // Manual mode: letting go of the slider saves it, so the screen follows right away
+  document.getElementById("level").addEventListener("change", function () {
+    if (mode() === "manual") form.submit();
+  });
+  show();
+})();
+</script>
+{% endblock %}
