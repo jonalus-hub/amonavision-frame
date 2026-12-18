@@ -252,8 +252,9 @@ BLOCKS = [
                      ("C16", 226.06, 0), ("C17", 243.84, 0)]),
     ("USB-C out (power only) and the USB LED",
      (292.1, 132.08), [("J5", 15.24, 0), ("R8", 55.88, 0), ("R9", 73.66, 0), ("R11", 91.44, 0), ("D4", 66.04, 35.56)]),
-    ("The pHAT: Raspberry Pi header (2x20 socket under the board), I2S mic, buttons",
-     (292.1, 38.1), [("J1", 22.86, 0), ("J2", 83.82, -5.08), ("J3", 83.82, 33.02)]),
+    ("The pHAT: Raspberry Pi header (2x20 socket under the board), I2S mic, buttons; fan (GPIO4 on/off)",
+     (292.1, 38.1), [("J1", 22.86, 0), ("J2", 83.82, -5.08), ("J3", 83.82, 33.02),
+                     ("R12", 66.04, 58.42), ("J6", 99.06, 58.42)]),
 ]
 
 

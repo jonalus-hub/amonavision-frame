@@ -13,6 +13,11 @@ gives the frame two latching JST XH connectors:
   J3 BUTTONS, JST XH 5 pins, the buttons on AmonaVision3's pins 22-28 (a row on the
   header's outer side, GND on pin 20), in the header's order:
      1 previous (GPIO25)   2 record (GPIO8)   3 play (GPIO7)   4 next (GPIO1)   5 GND
+  J4 FAN, JST XH 4 pins, in a PC fan cable's order (since v1.4):
+     1 GND   2 +5V (header pins 2 + 4)   3 tach (not connected)
+     4 PWM: GPIO4 (pin 7) through R1 1 k. Used as on / off: the kernel's gpio-fan
+       overlay switches it (dtoverlay=gpio-fan,gpiopin=4,...); GPIO18, the only
+       hardware PWM near pins 1-4, is the mic's clock.
 
 and four M2.5 holes at the Pi's own positions. No decoupling here: the Adafruit
 breakout has 0.1 uF + 1 uF next to the mic. Buttons switch to GND; the Pi's
@@ -39,8 +44,8 @@ from pcbnew import FromMM, VECTOR2I
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "amonavision-phat.kicad_pcb"
 FP_DIR = Path("/usr/share/kicad/footprints")
-VERSION = "v1.3"
-VERSION_DATE = "2026-12-05"     # the schematic's title block; bump with VERSION
+VERSION = "v1.4"
+VERSION_DATE = "2026-12-18"     # the schematic's title block; bump with VERSION
 
 # Board <-> schematic link (schematic.py writes the schematic from this same data):
 # each footprint's path is "/" + the UUID of its symbol on the schematic's root sheet.
@@ -92,7 +97,8 @@ def hdr(pin: int) -> tuple[float, float]:
 
 PI_NETS = {
     1: "+3V3", 17: "+3V3", 12: "I2S_BCLK", 35: "I2S_WS", 38: "I2S_DIN",   # 1+17 tied, as on the Pi
-    2: "+5V", 4: "+5V",               # 5V unused: 2+4 only tied to each other, as on the Pi
+    2: "+5V", 4: "+5V",               # 5V: the fan's supply (J4), 2+4 tied as on the Pi
+    7: "FAN_GPIO",                    # GPIO4: the fan on / off (through R1 to J4)
     22: "BTN_PREV", 24: "BTN_REC", 26: "BTN_PLAY", 28: "BTN_NEXT",   # AV3's wiring (pins 20-28)
     **{p: "GND" for p in (6, 9, 14, 20, 25, 30, 34, 39)},
 }
@@ -103,6 +109,12 @@ J2_X, J2_NETS = 22.5, ["+3V3", "GND", "I2S_BCLK", "I2S_DIN", "I2S_WS", "GND"]   
 J3_X, J3_NETS = 42.5, ["BTN_PREV", "BTN_REC", "BTN_PLAY", "BTN_NEXT", "GND"]   # header order
 J2_LABELS = ["3V", "GND", "BCLK", "DOUT", "LRCL", "SEL"]   # the breakout's own pin names
 J3_LABELS = ["PRV", "REC", "PLY", "NXT", "GND"]   # 0.8 mm text in a 2.5 mm pitch
+# J4 FAN: bottom-left, a row above J2/J3, clear of H3 and of J2's courtyard
+J4_X, J4_Y = 5.5, 17.5
+J4_NETS = ["GND", "+5V", None, "FAN_PWM"]       # PC fan order: GND, power, tach (unused), PWM
+J4_LABELS = ["GND", "5V", "TCH", "PWM"]
+R1_AT = (14.45, 13.0)                            # 1 k in the PWM line, pad 1 (GPIO side) up; between
+                                                 # the logo's mark and its wordmark, above J4's courtyard
 XH = 2.5
 
 
@@ -114,6 +126,10 @@ def j3(pin: int) -> tuple[float, float]:
     return (J3_X + (pin - 1) * XH, CONN_Y)
 
 
+def j4(pin: int) -> tuple[float, float]:
+    return (J4_X + (pin - 1) * XH, J4_Y)
+
+
 # --- parts (JLCPCB / LCSC) -------------------------------------------------------------
 PARTS = {
     "J1": dict(lib="Connector_PinSocket_2.54mm", fp="PinSocket_2x20_P2.54mm_Vertical",
@@ -122,7 +138,12 @@ PARTS = {
                value="MIC B6B-XH-A", lcsc="C144397", pos=j2(1)),
     "J3": dict(lib="Connector_JST", fp="JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical",
                value="BUTTONS B5B-XH-A", lcsc="C157991", pos=j3(1)),
+    "J4": dict(lib="Connector_JST", fp="JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical",
+               value="FAN B4B-XH-A", lcsc="C144395", pos=j4(1)),
+    "R1": dict(lib="Resistor_SMD", fp="R_0603_1608Metric",
+               value="1k", lcsc="C21190", pos=R1_AT, rot=270),
 }
+R1_NETS = {1: "FAN_GPIO", 2: "FAN_PWM"}
 
 # --- tracks --------------------------------------------------------------------------------
 SIGNAL, POWER = 0.25, 0.5
@@ -144,6 +165,7 @@ def l45(start, turn_y, end):
 # straight down to J3 between the wordmark (x < 42) and LRCL (x = 51.55). Header
 # order = J3 order, so they never cross.
 WS_VIA = (hdr(35)[0], 12.5)
+FAN_VIA = (hdr(7)[0], 12.2)
 
 
 def button(pin: int, strip_y: float, j3_pin: int) -> list:
@@ -164,9 +186,16 @@ ROUTES = [
     ("I2S_DIN", "B", SIGNAL, [hdr(38), (hdr(38)[0] + 1.27, 3.5), (hdr(38)[0] + 1.27, 9.0),
                               (37.0, 9.0), (j2(4)[0], 16.0), j2(4)]),
     ("I2S_WS", "F", SIGNAL, [hdr(35), WS_VIA]),
+    # Fan: 5 V from pin 2 down the left side (between H1 and pin 1) to J4 pin 2;
+    # GPIO4 (pin 7) on the back under the 3V3 track, then R1 and J4 pin 4
+    ("+5V", "F", POWER, [hdr(2), (6.9, hdr(2)[1]), (6.9, 15.2), (j4(2)[0], 16.3), j4(2)]),
+    ("FAN_GPIO", "B", SIGNAL, [hdr(7), (hdr(7)[0], FAN_VIA[1])]),
+    ("FAN_GPIO", "F", SIGNAL, [FAN_VIA, (R1_AT[0], FAN_VIA[1]), (R1_AT[0], R1_AT[1] - 0.825)]),
+    ("FAN_PWM", "F", SIGNAL, [(R1_AT[0], R1_AT[1] + 0.825), (R1_AT[0], 15.6),
+                              (j4(4)[0], 15.6 + R1_AT[0] - j4(4)[0]), j4(4)]),
     ("I2S_WS", "B", SIGNAL, [WS_VIA, (39.5, WS_VIA[1]), (j2(5)[0], 19.5), j2(5)]),
 ]
-SIGNAL_VIAS = [("I2S_WS", WS_VIA)]
+SIGNAL_VIAS = [("I2S_WS", WS_VIA), ("FAN_GPIO", FAN_VIA)]
 GND_VIAS = [(5, 14.5), (16, 22.5), (12, 26), (19.5, 8.2), (38.75, 15), (58, 12), (58, 20),   # clear of logo/texts/3V3
             # The bottom plane between the header, BCLK and DOUT is enclosed; it used to reach
             # the rest through pin 25's top side, which the buttons' strip now fences in.
@@ -358,7 +387,7 @@ def build() -> pcbnew.BOARD:
             board.Add(nets[name])
         return nets[name]
 
-    for name in sorted({*PI_NETS.values(), *J2_NETS, *J3_NETS}):
+    for name in sorted({*PI_NETS.values(), *J2_NETS, *J3_NETS, *R1_NETS.values()} - {None}):
         net(name)
 
     sch = schematic_pins()
@@ -368,8 +397,10 @@ def build() -> pcbnew.BOARD:
             place_header(board, fp)
         else:
             fp.SetPosition(mm(*spec["pos"]))
+            fp.SetOrientationDegrees(spec.get("rot", 0))
             board.Add(fp)
-        ours = {"J1": lambda n: PI_NETS.get(n), "J2": lambda n: J2_NETS[n - 1], "J3": lambda n: J3_NETS[n - 1]}[ref]
+        ours = {"J1": lambda n: PI_NETS.get(n), "J2": lambda n: J2_NETS[n - 1], "J3": lambda n: J3_NETS[n - 1],
+                "J4": lambda n: J4_NETS[n - 1], "R1": lambda n: R1_NETS[n]}[ref]
         for p in fp.Pads():
             name = ours(int(p.GetNumber()))
             sch_net, function, pintype = sch[(ref, p.GetNumber())]
@@ -428,10 +459,14 @@ def build() -> pcbnew.BOARD:
         text(board, lab, j2(i)[0], 29.1, 0.8, width=0.55)     # 4 letters in a 2.5 mm pitch
     for i, lab in enumerate(J3_LABELS, 1):
         text(board, lab, j3(i)[0], 29.1, 0.8)
-    text(board, "1", hdr(1)[0] - 2.0, 6.4, 0.8)        # off the pin-1 3V3 track
+    text(board, "1", hdr(1)[0] + PITCH / 2, 6.2, 0.8)  # beside pin 1: the fan's 5 V runs on its left
+    text(board, "FAN", j4(4)[0] + 4.4, J4_Y, 0.8, bold=True)
+    for i, lab in enumerate(J4_LABELS, 1):
+        text(board, lab, j4(i)[0], J4_Y + 4.6, 0.8, width=0.55)
     text(board, "BUTTONS  PRV=GPIO25  REC=8  PLY=7  NXT=1", 32.5, 17.6, 0.8, pcbnew.B_SilkS)
     text(board, "MIC  BCLK=GPIO18  DOUT=20  LRCL=19  SEL=GND", 32.5, 19.2, 0.8, pcbnew.B_SilkS)
-    text(board, "JLCJLCJLCJLC", 32.5, 14.0, 0.8, pcbnew.B_SilkS)   # where JLCPCB prints its order number
+    text(board, "JLCJLCJLCJLC", 32.5, 14.0, 0.8, pcbnew.B_SilkS)
+    text(board, "FAN  5V  GND  PWM=GPIO4 (pin 7) via 1k, on/off", 32.5, 20.8, 0.8, pcbnew.B_SilkS)   # where JLCPCB prints its order number
 
     zone(board, nets["GND"], pcbnew.F_Cu)
     zone(board, nets["GND"], pcbnew.B_Cu)

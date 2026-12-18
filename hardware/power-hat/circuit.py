@@ -13,6 +13,9 @@ The mic + buttons part is the pHAT's (hardware/phat-mic-buttons), unchanged. Add
   +12V -> U2 LMR33640A buck -> +5V_USB -> J5 USB-C (power only), CC1/CC2 pulled up
           with 10 k = "3 A available" for the monitor.
   D3 / D4: green LEDs on +5V and +5V_USB.
+  J6 FAN (v1.1): JST XH 4, a PC fan cable's order: 1 GND, 2 +5V_BUCK, 3 tach (not
+          connected), 4 PWM from GPIO4 (pin 7) through R12 1 k, used as on / off by the
+          kernel (dtoverlay=gpio-fan,gpiopin=4,...): GPIO18, the hardware PWM, is the mic's clock.
 
 Values from the LMR33640 datasheet (SNVSB99C, Table 9-2, 12 V in, 5 V out, 400 kHz):
 6.8 uH, 4 x 22 uF out, 10 uF + 100 nF in, 100 nF boot, 1 uF VCC, RFBT 100 k.
@@ -23,8 +26,8 @@ header's drop.
 
 from __future__ import annotations
 
-VERSION = "v1.0"
-VERSION_DATE = "2026-12-08"
+VERSION = "v1.1"
+VERSION_DATE = "2026-12-18"
 PROJECT = "amonavision-power-hat"
 SCHEMATIC_FILE = f"{PROJECT}.kicad_sch"
 PCB_FILE = f"{PROJECT}.kicad_pcb"
@@ -33,6 +36,7 @@ PCB_FILE = f"{PROJECT}.kicad_pcb"
 PI_NETS = {
     1: "+3V3", 17: "+3V3", 12: "I2S_BCLK", 35: "I2S_WS", 38: "I2S_DIN",
     2: "+5V", 4: "+5V",
+    7: "FAN_GPIO",                     # GPIO4: the fan on / off (R12 -> J6)
     22: "BTN_PREV", 24: "BTN_REC", 26: "BTN_PLAY", 28: "BTN_NEXT",
     **{p: "GND" for p in (6, 9, 14, 20, 25, 30, 34, 39)},
 }
@@ -136,6 +140,11 @@ PARTS: dict[str, dict] = {
     "R11": r("1k", "C21190", "+5V_USB", "LED_USB"),
     "D4": dict(sym="Device:LED", fp="LED_SMD:LED_0603_1608Metric", value="green", lcsc="C965804",
                pins={"1": "GND", "2": "LED_USB"}),
+
+    # Fan: 5 V from the Pi's converter, on / off from GPIO4
+    "J6": dict(sym="Connector_Generic:Conn_01x04", fp="Connector_JST:JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical",
+               value="FAN B4B-XH-A", lcsc="C144395", pins={"1": "GND", "2": "+5V_BUCK", "3": NC, "4": "FAN_PWM"}),
+    "R12": r("1k", "C21190", "FAN_GPIO", "FAN_PWM"),
 }
 
 HOLES = [(3.5, 3.5), (61.5, 3.5), (3.5, 52.5), (61.5, 52.5)]     # Raspberry Pi HAT, M2.5

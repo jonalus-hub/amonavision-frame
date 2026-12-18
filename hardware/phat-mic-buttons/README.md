@@ -1,8 +1,8 @@
 # Mic + buttons pHAT
 
 A small board that plugs onto the Raspberry Pi's 40-pin header and gives the
-frame two latching connectors: one for the I2S MEMS microphone, one for the
-four buttons. It replaces loose Dupont wires and a hand-soldered board. The
+frame three latching connectors: one for the I2S MEMS microphone, one for the
+four buttons and (since v1.4) one for a fan. It replaces loose Dupont wires and a hand-soldered board. The
 phantom button presses of November 2026 came from flux on such a board.
 
 | | |
@@ -64,8 +64,23 @@ GPIO7 and GPIO8 are SPI0's chip selects: SPI must stay off (it is by default;
 no `dtparam=spi=on`). GPIO1 is ID_SC, the clock of a HAT's ID EEPROM: this board
 has none, so the Pi's probe for one at boot just finds nothing.
 
-Unused: 5 V (only pins 2 and 4 tied to each other, see the schematic), ID_SD
-(pin 27), SPI, I2C and UART.
+**J4 FAN (JST XH 4, B4B-XH-A, since v1.4)**, in a PC fan cable's order, so a
+4-wire fan's cable keeps its order when a JST XH plug is crimped on:
+
+| J4 | Fan wire | Pi |
+|---|---|---|
+| 1 | GND (black) | GND |
+| 2 | +5 V (red / yellow) | 5 V (pins 2 + 4) |
+| 3 | tach (green) | not connected |
+| 4 | PWM (blue) | GPIO4 (pin 7) through R1 1 kΩ |
+
+The fan is switched **on / off**: GPIO18, the only hardware PWM near pins 1-4, is
+the mic's clock. The kernel does it by temperature (`gpio-fan` overlay, below), and
+GPIO4 high = full speed. With PWM low, many fans drop to their minimum speed rather
+than stopping; it depends on the fan. R1 limits the small current from the fan's
+own pull-up (often to 5 V) into the 3.3 V GPIO.
+
+Unused: ID_SD (pin 27), SPI, I2C and UART.
 
 ## Frame settings for this board
 
@@ -87,7 +102,12 @@ dtparam=i2s=on
 dtoverlay=adau7002-simple
 ```
 
-GPIO18 is the mic's clock: no PWM fan overlay on it (`dtoverlay=pwm,pin=18`).
+GPIO18 is the mic's clock: no PWM fan overlay on it (`dtoverlay=pwm,pin=18`). The
+fan instead (as on AmonaVision3 since 2026-12-18): on at 65 °C, off below 64 °C:
+
+```ini
+dtoverlay=gpio-fan,gpiopin=4,temp=65000,hyst=1000
+```
 
 ## Ordering at JLCPCB (assembled)
 
@@ -103,6 +123,8 @@ GPIO18 is the mic's clock: no PWM fan overlay on it (`dtoverlay=pwm,pin=18`).
    | J1 | 2×20 female header, 2.54 mm, through-hole (bottom) | C50982 (alternatives: C2685093, C429949) |
    | J2 | JST B6B-XH-A | C144397 |
    | J3 | JST B5B-XH-A | C157991 |
+   | J4 | JST B4B-XH-A (fan) | C144395 |
+   | R1 | 1 kΩ 0603 | C21190 |
 
 4. In JLCPCB's **placement preview**, check that each part sits on its pads: the
    JST latch faces the board edge, and pin 1 of J1 is next to the "1" printed
