@@ -121,6 +121,18 @@ def test_pi_5v_comes_only_through_the_ideal_diode(fps):
     assert "matched" in fps["Q3"]["value"] and fps["Q2"]["value"] == "AO4407A"
 
 
+# --- the fan (v1.1) --------------------------------------------------------------------------------
+def test_fan_connector(fps):
+    # A PC fan cable's order: GND, power, tach (unused), PWM. Power from the Pi's converter,
+    # PWM from GPIO4 (on / off, the kernel's gpio-fan overlay) through 1 k.
+    j6 = fps["J6"]["pads"]
+    assert (j6["1"], j6["2"], j6["4"]) == ("GND", "+5V_BUCK", "FAN_PWM") and unused(j6["3"])
+    assert two_pin(fps, "R12") == {"FAN_GPIO", "FAN_PWM"} and OHMS[fps["R12"]["value"]] == 1e3
+    j1 = fps["J1"]["pads"]
+    assert [PI[int(p)] for p, n in j1.items() if n == "FAN_GPIO"] == ["GPIO4"]
+    assert on(fps, "FAN_GPIO") == {("J1", "7"), ("R12", "1")}
+
+
 # --- 12 V in ------------------------------------------------------------------------------------
 def test_input_protection_chain(fps):
     assert fps["J4"]["pads"] == {"1": "+12V_IN", "2": "GND", "MP": "GND"}, "centre pin positive"

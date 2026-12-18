@@ -66,6 +66,8 @@ LIB_SYMBOLS = {
     "Connector:Raspberry_Pi_2_3": (LIBS / "Connector.kicad_sym", "Raspberry_Pi_2_3"),
     "Connector_Generic:Conn_01x06": (LIBS / "Connector_Generic.kicad_sym", "Conn_01x06"),
     "Connector_Generic:Conn_01x05": (LIBS / "Connector_Generic.kicad_sym", "Conn_01x05"),
+    "Connector_Generic:Conn_01x04": (LIBS / "Connector_Generic.kicad_sym", "Conn_01x04"),
+    "Device:R": (LIBS / "Device.kicad_sym", "R"),
     "Mechanical:MountingHole": (LIBS / "Mechanical.kicad_sym", "MountingHole"),
     "power:+3V3": (LIBS / "power.kicad_sym", "+3V3"),
     "power:+5V": (LIBS / "power.kicad_sym", "+5V"),
@@ -87,6 +89,8 @@ def pin_points(lib_id: str) -> dict[str, tuple[float, float]]:
 J1_AT = (101.6, 101.6)
 J2_AT = (190.5, 88.9)
 J3_AT = (190.5, 127.0)
+J4_AT = (91.44, 152.4)
+R1_AT = (45.72, 152.4)
 STUB = 5.08
 
 
@@ -181,8 +185,8 @@ def net_out(sheet, pin, net, left):
     sheet.wire(pin, end)
     if net == "GND":
         sheet.power("power:GND", end)
-    elif net == "+3V3":
-        sheet.power("power:+3V3", end)
+    elif net in ("+3V3", "+5V"):
+        sheet.power(f"power:{net}", end)
     else:
         sheet.label(net, end, left)
 
@@ -245,6 +249,33 @@ def build() -> str:
             if not (net == "GND" and len(grounds) > 1):
                 net_out(sh, pins[i], net, left=True)
 
+    # J4 FAN and R1: GPIO4 -> 1 k -> the fan's PWM wire; 5 V and GND from the header
+    j4_id = "Connector_Generic:Conn_01x04"
+    pins = [pin_xy(J4_AT, j4_id, str(i)) for i in range(1, 5)]
+    sh.symbol(j4_id, "J4", p["J4"]["value"], J4_AT, f'{p["J4"]["lib"]}:{p["J4"]["fp"]}', p["J4"]["lcsc"],
+              ref_at=(J4_AT[0], pins[0][1] - 3.81), value_at=(J4_AT[0] + 3.81, (pins[0][1] + pins[-1][1]) / 2),
+              value_justify="left")
+    for i, net in enumerate(g.J4_NETS):
+        if net is None:
+            sh.no_connect(pins[i])
+        else:
+            net_out(sh, pins[i], net, left=True)
+    r_id = "Device:R"
+    sh.symbol(r_id, "R1", p["R1"]["value"], R1_AT, f'{p["R1"]["lib"]}:{p["R1"]["fp"]}', p["R1"]["lcsc"],
+              ref_at=(R1_AT[0] + 2.54, R1_AT[1] - 1.27), value_at=(R1_AT[0] + 2.54, R1_AT[1] + 1.27),
+              ref_justify="left", value_justify="left")
+    top, bottom = pin_xy(R1_AT, r_id, "1"), pin_xy(R1_AT, r_id, "2")
+    sh.wire(top, (top[0], top[1] - STUB))
+    sh.label(g.R1_NETS[1], (top[0], top[1] - STUB), left=False)
+    sh.wire(bottom, (bottom[0], bottom[1] + STUB))
+    sh.label(g.R1_NETS[2], (bottom[0], bottom[1] + STUB), left=False)
+    sh.text("J4 FAN (since v1.4): a PC fan cable's order (GND, +5V, tach, PWM).\n"
+            "5 V from header pins 2 + 4; tach not used. PWM from GPIO4 (pin 7)\n"
+            "through R1 1 k, used as on / off by the kernel:\n"
+            "  dtoverlay=gpio-fan,gpiopin=4,temp=65000,hyst=1000\n"
+            "(GPIO18, the hardware PWM near pins 1-4, is the mic's clock)",
+            (25.4, 134.62))
+
     # Mounting holes (no pins; on the board as H1-H4)
     for i in range(1, 5):
         hx = 139.7 + (i - 1) * 10.16
@@ -272,7 +303,7 @@ def build() -> str:
             "SPI must stay off (GPIO7/8 are its CE pins).",
             (203.2, 104.14))
     sh.text("J1: KiCad's Pi symbol shows pins 1+17 (3V3) and 2+4 (5V) as one pin each, since the Pi joins them.\n"
-            "The board joins them too, with short tracks. 5V goes nowhere else on this board.\n"
+            "The board joins them too, with short tracks. 5V goes only to the fan (J4).\n"
             "SPI, I2C and UART are not used. Pin 28 (ID_SC) is the NEXT button: this board\n"
             "has no HAT EEPROM, so the Pi's probe for one just finds nothing.",
             (25.4, 172.72))

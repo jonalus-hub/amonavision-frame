@@ -14,6 +14,7 @@ are no longer needed.
 | Together | about 30 W out at most: the input fuse holds 3 A at 12 V |
 | Connectors | J4 and J5 on the **bottom edge**, the same side as the Pi's HDMI ports, so every cable leaves the frame on one side. They sit above the Pi's own plugs, clear of them |
 | Mic, buttons | **J2 MIC**, **J3 BUTTONS**: the pHAT's, same pins, same order, same software settings |
+| Fan | **J6 FAN** (since v1.1): JST XH 4, 5 V from the Pi's converter, on / off from GPIO4 (pin 7), as on the pHAT v1.4 |
 | Design | KiCad 9, generated from code: parts and nets in [`circuit.py`](circuit.py), board by [`generate.py`](generate.py), schematic by [`schematic.py`](schematic.py), checks and JLCPCB files by [`build.py`](build.py) |
 | Checked | KiCad ERC 0. KiCad DRC with the schematic parity check: 0 errors, 0 unconnected, 0 differences, 0 warnings except J4's and J5's own outlines crossing the edge they stand out over ([`fab/drc-report.txt`](fab/drc-report.txt)). The circuit is checked against the Pi pinout and the datasheets by `tests/test_power_hat_pcb.py` |
 | Status | **Not built yet.** Design only |
@@ -66,6 +67,18 @@ The 40-pin header, **J2 MIC** and **J3 BUTTONS** are exactly as on the pHAT; see
 - **J2 MIC**: 3V, GND, BCLK (GPIO18), DOUT (GPIO20), LRCL (GPIO19), SEL (GND).
 - **J3 BUTTONS**: previous (GPIO25), record (GPIO8), play (GPIO7), next (GPIO1), GND.
 
+**J6 FAN** (JST XH 4, B4B-XH-A), a PC fan cable's order, the same as the pHAT's J4.
+Its 5 V comes from U1, the Pi's converter (+5V_BUCK), so the fan never loads the ideal diode:
+
+| J6 | Fan wire | Pi |
+|---|---|---|
+| 1 | GND (black) | GND |
+| 2 | +5 V (red / yellow) | +5V_BUCK (U1) |
+| 3 | tach (green) | not connected |
+| 4 | PWM (blue) | GPIO4 (pin 7) through R12 1 kΩ |
+
+On / off only (GPIO18, the hardware PWM, is the mic's clock): see Frame settings.
+
 No HAT EEPROM: pin 28 (ID_SC) is the NEXT button, as on the pHAT. So this is a "HAT-shaped board", not an official HAT+. The Pi just finds no EEPROM at boot.
 
 ## Frame settings
@@ -80,7 +93,11 @@ pin_record = 8
 pin_next = 1
 ```
 
-and in `/boot/firmware/config.txt`: `dtparam=i2s=on` and `dtoverlay=adau7002-simple`, with no PWM fan overlay on GPIO18.
+and in `/boot/firmware/config.txt`: `dtparam=i2s=on` and `dtoverlay=adau7002-simple`, with no PWM fan overlay on GPIO18. The fan on J6, on at 65 °C and off below 64 °C:
+
+```ini
+dtoverlay=gpio-fan,gpiopin=4,temp=65000,hyst=1000
+```
 
 ## Ordering at JLCPCB (assembled)
 

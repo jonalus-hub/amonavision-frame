@@ -144,7 +144,13 @@ PLACE = {
     "R9": (55.0, 43.0, "right"),         # CC2 (pad 1) right
     "R11": (55.0, 40.6, "left"),         # LED: +5V_USB (pad 1) left
     "D4": (58.0, 40.6, "right"),         # LED: K (pad 1) right
+    # fan: J6 under the mic connector, R12 to its right (GPIO side, pad 1, outwards)
+    "J6": (25.5, 25.5, 0),
+    "R12": (37.6, 25.5, "right"),
 }
+FAN_5V_VIA = (18.65, 28.0)           # in U1's output strip; the 5 V runs on the back below J6's pins
+FAN_GPIO_Y = 21.0                    # the PWM line's run on the back, below the mic connector
+FAN_GPIO_VIA = (39.8, 25.5)
 
 # --- tracks ----------------------------------------------------------------------------------
 SIGNAL, POWER = 0.25, 0.5
@@ -430,7 +436,7 @@ GND_VIAS = [
     *buck_vias(U1_AT), *buck_vias(U2_AT),
     (6.9, 18.8), (4.6, 25.4), (1.4, 22.6), (4.6, 43.9), (14.6, 53.0), (14.6, 50.0),
     (26.0, 31.2), (30.0, 31.2), (22.5, 32.5), (23.5, 47.5), (31.0, 49.0), (60.0, 40.6),
-    (2.0, 26.0), (5.0, 26.0), (2.0, 29.0), (5.0, 29.0), (24.0, 26.0), (30.0, 26.0),
+    (2.0, 26.0), (5.0, 26.0), (2.0, 29.0), (5.0, 29.0), (24.0, 29.3), (34.6, 28.6),
     (36.0, 44.0), (42.0, 44.0), (44.0, 40.0), (57.5, 25.0), (57.5, 31.0),
 ]
 
@@ -592,6 +598,17 @@ def build() -> pcbnew.BOARD:
         x, y = P("J5", gnd)
         add_track("GND", "F", 0.5, [(x, y), (x + (-1.0 if x < 51 else 1.0), y)])
 
+    # Fan: 5 V on the back from U1's output strip; GPIO4 on the back under the mic connector
+    j6p2, j6p4 = P("J6", "2"), P("J6", "4")
+    add_via("+5V_BUCK", *FAN_5V_VIA)
+    add_track("+5V_BUCK", "B", POWER, [FAN_5V_VIA, (j6p2[0] - 0.7, FAN_5V_VIA[1]),
+                                       (j6p2[0], FAN_5V_VIA[1] - 0.7), j6p2])
+    g7 = hdr(7)
+    add_track("FAN_GPIO", "B", SIGNAL, [g7, (g7[0], FAN_GPIO_Y), (FAN_GPIO_VIA[0], FAN_GPIO_Y), FAN_GPIO_VIA])
+    add_via("FAN_GPIO", *FAN_GPIO_VIA)
+    add_track("FAN_GPIO", "F", SIGNAL, [FAN_GPIO_VIA, P("R12", "1")])
+    add_track("FAN_PWM", "F", SIGNAL, [P("R12", "2"), j6p4])
+
     for x, y in GND_VIAS:
         add_via("GND", x, y)
     for x, y in PLUS5V_VIAS:
@@ -615,11 +632,14 @@ def build() -> pcbnew.BOARD:
     text(board, "PI", 1.4, 24.0, 0.8)
     text(board, "USB", 58.0, 39.1, 0.8)
     text(board, "Pi 5V", 13.0, 9.6, 0.8, bold=True)
-    text(board, "12V -> 5V", 30.0, 22.6, 0.8, bold=True)
-    text(board, "BUTTONS  PRV=GPIO25  REC=8  PLY=7  NXT=1", 32.5, 23.5, 0.8, pcbnew.B_SilkS)
-    text(board, "MIC  BCLK=GPIO18  DOUT=20  LRCL=19  SEL=GND", 32.5, 25.1, 0.8, pcbnew.B_SilkS)
-    text(board, "12V IN -> PI 5V (pins 2+4, ideal diode) + USB-C 5V 3A", 32.5, 26.7, 0.8, pcbnew.B_SilkS)
+    text(board, "FAN", 37.6, 27.6, 0.8, bold=True)
+    for i, lab in enumerate(["GND", "5V", "TCH", "PWM"], 1):     # just under J6, clear of U2's input cap
+        text(board, lab, P("J6", str(i))[0], 29.75, 0.8, width=0.55)
+    text(board, "BUTTONS  PRV=GPIO25  REC=8  PLY=7  NXT=1", 32.5, 35.0, 0.8, pcbnew.B_SilkS)
+    text(board, "MIC  BCLK=GPIO18  DOUT=20  LRCL=19  SEL=GND", 32.5, 36.6, 0.8, pcbnew.B_SilkS)
+    text(board, "12V IN -> PI 5V (pins 2+4, ideal diode) + USB-C 5V 3A", 32.5, 38.2, 0.8, pcbnew.B_SilkS)
     text(board, "JLCJLCJLCJLC", 32.5, 21.6, 0.8, pcbnew.B_SilkS)
+    text(board, "FAN  5V  GND  PWM=GPIO4 (pin 7) via 1k, on/off", 32.5, 39.8, 0.8, pcbnew.B_SilkS)
 
     # Copper: power zones, then GND everywhere else on both layers
     for name, side, pts in ZONES:

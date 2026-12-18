@@ -1,5 +1,5 @@
 ** Drc report for amonavision-power-hat.kicad_pcb **
-** Created on 2026-12-08T08:25:33+0100 **
+** Created on 2026-12-18T16:47:20+0100 **
 
 ** Found 4 DRC violations **
 [silk_edge_clearance]: Silkscreen clipped by board edge

@@ -29,7 +29,8 @@ PI = {1: "3V3", 2: "5V", 3: "GPIO2", 4: "5V", 5: "GPIO3", 6: "GND", 7: "GPIO4", 
 # What the frame expects (viewer config.txt [GPIO] + the I2S overlay adau7002-simple)
 # Buttons: AmonaVision3's wiring since 2026-12-05, pins 22-28 in a row (GND on pin 20)
 WANT = {"I2S_BCLK": "GPIO18", "I2S_WS": "GPIO19", "I2S_DIN": "GPIO20",
-        "BTN_PREV": "GPIO25", "BTN_PLAY": "GPIO7", "BTN_REC": "GPIO8", "BTN_NEXT": "GPIO1"}
+        "BTN_PREV": "GPIO25", "BTN_PLAY": "GPIO7", "BTN_REC": "GPIO8", "BTN_NEXT": "GPIO1",
+        "FAN_GPIO": "GPIO4"}      # the fan on / off (dtoverlay=gpio-fan,gpiopin=4)
 
 
 def footprints():
@@ -88,25 +89,25 @@ def test_power_and_ground(fps):
     assert {PI[int(p)] for p, n in j1.items() if n == "GND"} == {"GND"}
     assert len([p for p, n in j1.items() if n == "GND"]) == 8, "all eight ground pins"
     assert {int(p) for p, n in j1.items() if n == "+3V3"} == {1, 17}, "both 3V3 pins, tied as on the Pi"
-    # 5V: pins 2 and 4 are tied to each other (as on the Pi, and as KiCad's Pi symbol
-    # stacks them), and to nothing else on the board
+    # 5V: pins 2 and 4 (tied, as on the Pi and in KiCad's Pi symbol), only to the fan's supply
     assert {int(p) for p, n in j1.items() if n == "+5V"} == {2, 4}
-    assert all(n != "+5V" for ref, f in fps.items() if ref != "J1" for n in f["pads"].values())
+    assert {(r, p) for r, f in fps.items() for p, n in f["pads"].items() if n == "+5V"} == \
+        {("J1", "2"), ("J1", "4"), ("J4", "2")}
     used = {int(p) for p, n in j1.items() if not unused(n)}
     assert 27 not in used, "ID_SD stays free"
     assert j1["28"] == "BTN_NEXT", "ID_SC is only the NEXT button (no HAT EEPROM on this board)"
-    assert used == {1, 2, 4, 17, 6, 9, 14, 20, 25, 30, 34, 39, 12, 35, 38, 22, 24, 26, 28}
+    assert used == {1, 2, 4, 7, 17, 6, 9, 14, 20, 25, 30, 34, 39, 12, 35, 38, 22, 24, 26, 28}
 
 
-def test_5v_is_one_short_track_between_pins_2_and_4():
+def test_5v_is_tracks_from_pins_2_and_4_to_the_fan():
     text = PCB.read_text()
     code = re.search(r'\n\t\(net (\d+) "\+5V"\)', text).group(1)
     tracks = [t for t in re.findall(r"\n\t\((?:segment|via|arc)\b.*?\n\t\)", text, re.S)
               if re.search(rf"\(net {code}\)", t)]
-    assert len(tracks) == 1 and "(segment" in tracks[0]
-    ends = sorted((round(float(x), 2), round(float(y), 2))
-                  for x, y in re.findall(r"\((?:start|end) ([\d.]+) ([\d.]+)\)", tracks[0]))
-    assert ends == [(8.37, 2.23), (10.91, 2.23)]   # J1 pads 2 and 4
+    assert tracks and all("(segment" in t and '(layer "F.Cu")' in t for t in tracks), "top-layer tracks only"
+    ends = {(round(float(x), 2), round(float(y), 2))
+            for t in tracks for x, y in re.findall(r"\((?:start|end) ([\d.]+) ([\d.]+)\)", t)}
+    assert {(8.37, 2.23), (10.91, 2.23), (8.0, 17.5)} <= ends   # J1 pads 2 and 4, J4 pad 2
     assert not re.search(rf'\(zone\s+\(net {code}\)', text)
 
 
@@ -131,8 +132,16 @@ def test_buttons_connector_follows_the_header_order(fps):
 
 def test_socket_side_and_no_extra_parts(fps):
     assert fps["J1"]["back"], "the 2x20 socket is on the underside, facing the Pi"
-    # the breakout decouples the mic itself (0.1 uF + 1 uF): only connectors here
-    assert {r for r, f in fps.items() if f["lcsc"]} == {"J1", "J2", "J3"}
+    # the breakout decouples the mic itself (0.1 uF + 1 uF): connectors, and the fan's resistor
+    assert {r for r, f in fps.items() if f["lcsc"]} == {"J1", "J2", "J3", "J4", "R1"}
+
+
+def test_fan_connector(fps):
+    # A PC fan cable's order: GND, power, tach (unused), PWM; PWM from GPIO4 through 1 k
+    j4 = fps["J4"]["pads"]
+    assert (j4["1"], j4["2"], j4["4"]) == ("GND", "+5V", "FAN_PWM") and unused(j4["3"])
+    assert set(fps["R1"]["pads"].values()) == {"FAN_GPIO", "FAN_PWM"} and fps["R1"]["value"] == "1k"
+    assert PI[[int(p) for p, n in fps["J1"]["pads"].items() if n == "FAN_GPIO"][0]] == "GPIO4"
 
 
 def test_jlcpcb_files_match_the_board(fps):
@@ -158,7 +167,7 @@ def test_drc_and_erc_reports_are_clean():
 def test_schematic_has_every_part_of_the_board_linked(fps):
     syms = symbols()
     parts = {r: s for r, s in syms.items() if not r.startswith("#")}
-    assert set(parts) == set(fps) == {"J1", "J2", "J3", "H1", "H2", "H3", "H4"}
+    assert set(parts) == set(fps) == {"J1", "J2", "J3", "J4", "R1", "H1", "H2", "H3", "H4"}
     for ref, fp in fps.items():
         sym = parts[ref]
         assert fp["path"] == "/" + sym["uuid"], f"{ref}: board footprint not linked to its symbol"
@@ -172,8 +181,8 @@ def test_schematic_labels_are_the_boards_signal_nets(fps):
     labels = re.findall(r'\(global_label "([^"]+)"', SCH.read_text())
     signals = {n for f in fps.values() for n in f["pads"].values()
                if not unused(n) and n not in ("GND", "+3V3", "+5V")}
-    assert set(labels) == signals == set(WANT)
-    assert all(labels.count(n) == 2 for n in signals), "each signal: one label at J1, one at J2/J3"
+    assert set(labels) == signals == set(WANT) | {"FAN_PWM"}
+    assert all(labels.count(n) == 2 for n in signals), "each signal: two labels (J1 + J2/J3/R1, or R1 + J4)"
 
 
 def test_website_logo_is_on_the_top_silkscreen():
