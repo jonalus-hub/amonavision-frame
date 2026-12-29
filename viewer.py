@@ -224,23 +224,28 @@ async def _send_voice_note_async(
     chat_id: str | int,
     voice_path: str,
     reply_to_message_id: int | None = None,
+    caption: str | None = None,
 ) -> int | None:
     """
     Send a voice note to a Telegram chat, optionally as a reply to a
-    specific message (linked reply).
+    specific message (linked reply). If that message is gone (deleted),
+    Telegram sends it anyway, just without the link.
 
     Returns:
         The message_id of the sent message, or None on failure.
     """
-    from telegram import Bot
+    from telegram import Bot, ReplyParameters
 
     bot = Bot(token=bot_token)
+    reply = (ReplyParameters(message_id=reply_to_message_id, allow_sending_without_reply=True)
+             if reply_to_message_id else None)
     try:
         with open(voice_path, 'rb') as voice_file:
             msg = await bot.send_voice(
                 chat_id=chat_id,
                 voice=voice_file,
-                reply_to_message_id=reply_to_message_id,
+                reply_parameters=reply,
+                caption=caption,
             )
         logger.info(
             "Voice note sent to chat %s (msg_id=%d, reply_to=%s)",
@@ -1478,8 +1483,11 @@ class ViewerApp:
         message of the session currently on screen.
 
         Target chat_id:
-        1. The session's telegram_chat_id, if it has one (reply in context)
-        2. Otherwise TELEGRAM_GROUP_CHAT_ID from .env
+        1. The session's telegram_chat_id, if it has one (reply in context;
+           if the original message is gone it is sent without the link)
+        2. Otherwise, or if that fails, TELEGRAM_GROUP_CHAT_ID from .env, with
+           a caption saying what it replies to (so a reply never gets lost
+           while the group can take it)
 
         Args:
             voice_path: path of the audio file (.ogg) to send.
@@ -1491,42 +1499,55 @@ class ViewerApp:
             logger.error("Cannot send voice reply: TELEGRAM_BOT_TOKEN not configured")
             return False
 
-        # Target chat_id
-        target_chat_id = self.current_telegram_chat_id or TELEGRAM_GROUP_CHAT_ID
-        if not target_chat_id:
+        # Where to: the session's own chat (a linked reply), then the group
+        session_chat = self.current_telegram_chat_id or None
+        group_chat = TELEGRAM_GROUP_CHAT_ID or None
+        attempts = []
+        if session_chat:
+            attempts.append((session_chat, self.current_telegram_msg_id or None, None))
+        if group_chat and str(group_chat) != str(session_chat):
+            attempts.append((group_chat, None, self._voice_reply_caption()))
+        if not attempts:
             logger.error("Cannot send voice reply: no chat_id available (neither from session nor .env)")
             return False
 
-        reply_to = self.current_telegram_msg_id
-        if reply_to:
-            logger.info(
-                "Sending voice reply to chat=%s, reply_to_message_id=%d (session %s)",
-                target_chat_id, reply_to,
-                self.current_session['id'] if self.current_session else '?',
-            )
-        else:
-            logger.warning(
-                "No telegram_message_id for current session - sending without reply link to chat=%s",
-                target_chat_id,
-            )
-
-        try:
-            loop = asyncio.new_event_loop()
+        sid = self.current_session['id'] if self.current_session else '?'
+        for n, (chat_id, reply_to, caption) in enumerate(attempts):
+            if n:
+                logger.warning("Voice reply (session %s) not delivered there - falling back to the group chat %s",
+                               sid, chat_id)
+            else:
+                logger.info("Sending voice reply to chat=%s, reply_to_message_id=%s (session %s)",
+                            chat_id, reply_to, sid)
             try:
-                result = loop.run_until_complete(
-                    _send_voice_note_async(
-                        bot_token=TELEGRAM_BOT_TOKEN,
-                        chat_id=target_chat_id,
-                        voice_path=voice_path,
-                        reply_to_message_id=reply_to,
+                loop = asyncio.new_event_loop()
+                try:
+                    result = loop.run_until_complete(
+                        _send_voice_note_async(
+                            bot_token=TELEGRAM_BOT_TOKEN,
+                            chat_id=chat_id,
+                            voice_path=voice_path,
+                            reply_to_message_id=reply_to,
+                            caption=caption,
+                        )
                     )
-                )
-                return result is not None
-            finally:
-                loop.close()
-        except Exception:
-            logger.exception("Failed to send voice reply")
-            return False
+                finally:
+                    loop.close()
+            except Exception:
+                logger.exception("Failed to send voice reply")
+                result = None
+            if result is not None:
+                return True
+        return False
+
+    def _voice_reply_caption(self) -> str:
+        """For a reply sent to the group instead of as a linked reply: what it answers."""
+        s = self.current_session or {}
+        kind = {"VIDEO": "video", "VIDEO_AUDIO": "video", "AUDIO": "voice note"}.get(s.get("type"), "photo")
+        sender = s.get("sender_id")
+        who = "a {} uploaded from the web".format(kind) if sender in (None, "", "Web") else f"{sender}'s {kind}"
+        when = str(s.get("created_at") or "")[:10]
+        return f"🎙️ Voice reply from the frame to {who}" + (f" ({when})" if when else "") + "."
 
     def play_current_media(self):
         if not self.current_session:
